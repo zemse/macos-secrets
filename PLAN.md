@@ -43,8 +43,12 @@ Working, tested, committed (~44 tests; macOS native + Linux cross-check; clippy 
 - **Phase 4** ✅ SSH agent wire protocol + no-panic fuzz sweep · ⏳ SE/YubiKey signing + agent socket + interop.
 - **Phase 5** ✅ ratatui TUI with headless render tests.
 - **Phase 6** ✅ pure `GuiViewModel` + Liquid-Glass guard (tested) + AppKit shell (compiles) · ⏳ full window/delegate UI.
+- **Phase 7** ✅ packaging artifacts (Info.plist/entitlements/agent-plist `plutil`-clean, notarize.sh, systemd unit, Homebrew formula) · ⏳ actual signing/notarization (needs Apple account).
+- **Phase 8** ✅ sync engine core (key-separation, LWW merge, conflict, convergence over FakeCloud) · ⏳ CloudKit/iCloud-Keychain FFI.
+- **Phase 9** ✅ GPG `gpg.program` arg parsing + status-fd formatting · ⏳ OpenPGP packet emission + SE signing + `gpg` interop.
+- **Phase 10** ✅ git smudge/clean filter (pure transforms + CLI subcommands) · ⏳ FSKit magic-mount spike.
 
-Remaining: **Phase 4/6** runtime (hardware + GUI session), **Phase 7** (signing/notarization/Homebrew — needs the build machine + Apple account), **Phases 8–10** (deferred: iCloud / GPG / FSKit). Hardware-only paths (SE, YubiKey, Touch ID, signing) ship behind `#[ignore]`.
+Every phase has its CI-verifiable core done. The ⏳ items all need real hardware (SE/YubiKey/Touch ID), a GUI session, an Apple Developer account, or external services (CloudKit/gpg/FSKit) — each carries a compile-checked impl and/or `#[ignore]` hardware test to run on a real device.
 
 ---
 
