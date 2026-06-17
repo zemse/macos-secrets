@@ -26,6 +26,7 @@ secrets-proto = { path = "crates/secrets-proto", version = "0.0.0" }
 secrets-platform = { path = "crates/secrets-platform", version = "0.0.0" }
 secrets-testkit = { path = "crates/secrets-testkit", version = "0.0.0" }
 secrets-tui = { path = "crates/secrets-tui", version = "0.0.0" }
+secretsd = { path = "crates/secretsd", version = "0.0.0" }
 
 # Shared third-party deps (kept minimal; backend/UI deps are added per phase).
 thiserror = "2"
@@ -50,6 +51,9 @@ objc2-foundation = "0.3"
 objc2-local-authentication = "0.3"
 block2 = "0.6"
 dispatch2 = "0.3"
+
+# Linux platform FFI: peer credentials (SO_PEERCRED) for caller identity.
+nix = { version = "0.29", features = ["socket"] }
 
 # Dev / test tooling.
 proptest = "1"

@@ -69,6 +69,19 @@ pub fn read_frame<R: Read, T: DeserializeOwned>(r: &mut R) -> io::Result<T> {
     serde_json::from_slice(&buf).map_err(io::Error::other)
 }
 
+/// Where clients and the daemon rendezvous: `$SECRETS_SOCK`, else
+/// `$XDG_RUNTIME_DIR/.secretsd.sock`, else `$HOME/.secretsd.sock`.
+pub fn default_socket_path() -> std::path::PathBuf {
+    if let Ok(p) = std::env::var("SECRETS_SOCK") {
+        return p.into();
+    }
+    let base = std::env::var("XDG_RUNTIME_DIR")
+        .ok()
+        .or_else(|| std::env::var("HOME").ok())
+        .unwrap_or_else(|| "/tmp".to_string());
+    std::path::Path::new(&base).join(".secretsd.sock")
+}
+
 /// A blocking client over a Unix-socket connection to `secretsd`.
 pub struct Client {
     stream: UnixStream,

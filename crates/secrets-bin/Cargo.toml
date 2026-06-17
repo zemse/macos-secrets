@@ -19,3 +19,8 @@ secrets-proto.workspace = true
 secrets-platform.workspace = true
 secrets-tui.workspace = true
 clap.workspace = true
+
+[dev-dependencies]
+secretsd.workspace = true
+secrets-testkit.workspace = true
+tempfile.workspace = true

@@ -18,6 +18,40 @@ pub mod macos;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
+use secrets_core::{ApprovalProvider, CallerVerifier, Result};
+
+/// The platform's caller verifier: code-signing (macOS) / `SO_PEERCRED` (Linux).
+pub fn default_caller_verifier() -> Result<Box<dyn CallerVerifier>> {
+    #[cfg(target_os = "macos")]
+    {
+        Ok(Box::new(macos::CodeSignVerifier::first_party()?))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Ok(Box::new(linux::PeerCredVerifier))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        Err(secrets_core::Error::Unsupported("caller verification"))
+    }
+}
+
+/// The platform's presence prompt: LAContext biometric (macOS) / placeholder (Linux).
+pub fn default_approval() -> Box<dyn ApprovalProvider> {
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(macos::BiometricApproval)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(linux::AutoApprove)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        compile_error!("unsupported platform")
+    }
+}
+
 /// The platform this build targets.
 pub const fn platform_name() -> &'static str {
     #[cfg(target_os = "macos")]

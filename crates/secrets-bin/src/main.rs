@@ -1,7 +1,10 @@
-//! `secrets` — the CLI client over the daemon IPC (Phase 3). Phase 0: skeleton
-//! with `status` and `tui` wired; the full command set lands in Phase 3.
+//! `secrets` — the CLI client over the daemon IPC (Phase 3). Talks to `secretsd`
+//! at `$SECRETS_SOCK` (see `secrets_proto::default_socket_path`).
 
 use clap::{Parser, Subcommand};
+use secrets_proto::{Client, Request, Response, default_socket_path};
+use std::io::{Read, Write};
+use std::process::Command as ProcCommand;
 
 #[derive(Parser)]
 #[command(name = "secrets", version, about = "Hardware-backed secrets manager")]
@@ -12,28 +15,152 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Show daemon/agent and platform status.
+    /// Show daemon status.
     Status,
+    /// Read a secret to stdout (may prompt for approval).
+    Get { name: String },
+    /// Store a secret; the value is read from stdin.
+    Set { name: String },
+    /// List secret names.
+    List,
+    /// Delete a secret.
+    Delete { name: String },
+    /// Run a command with all secrets injected as environment variables.
+    Run {
+        #[arg(last = true, required = true)]
+        cmd: Vec<String>,
+    },
     /// Launch the terminal UI.
     Tui,
 }
 
 fn main() {
-    let cli = Cli::parse();
-    match cli.command {
+    match Cli::parse().command {
         Command::Status => {
-            println!(
-                "secrets {} (platform: {}, protocol: {}) — CLI lands in Phase 3",
-                env!("CARGO_PKG_VERSION"),
-                secrets_platform::platform_name(),
-                secrets_proto::PROTOCOL_VERSION,
-            );
+            let mut c = client();
+            match req(&mut c, Request::Status) {
+                Response::Status {
+                    protocol_version,
+                    ok,
+                } => println!(
+                    "secretsd ok={ok} protocol={protocol_version} (cli {} on {})",
+                    env!("CARGO_PKG_VERSION"),
+                    secrets_platform::platform_name()
+                ),
+                other => unexpected(other),
+            }
         }
+        Command::Get { name } => {
+            let mut c = client();
+            match req(&mut c, Request::Get { name }) {
+                Response::Value(v) => std::io::stdout().write_all(&v).expect("write stdout"),
+                Response::Error(e) => fail(&e),
+                other => unexpected(other),
+            }
+        }
+        Command::Set { name } => {
+            let mut value = Vec::new();
+            std::io::stdin()
+                .read_to_end(&mut value)
+                .expect("read stdin");
+            let mut c = client();
+            match req(&mut c, Request::Set { name, value }) {
+                Response::Ok => {}
+                Response::Error(e) => fail(&e),
+                other => unexpected(other),
+            }
+        }
+        Command::List => {
+            let mut c = client();
+            match req(&mut c, Request::List) {
+                Response::Names(names) => {
+                    for n in names {
+                        println!("{n}");
+                    }
+                }
+                Response::Error(e) => fail(&e),
+                other => unexpected(other),
+            }
+        }
+        Command::Delete { name } => {
+            let mut c = client();
+            match req(&mut c, Request::Delete { name }) {
+                Response::Ok => {}
+                Response::Error(e) => fail(&e),
+                other => unexpected(other),
+            }
+        }
+        Command::Run { cmd } => run_with_secrets(cmd),
         Command::Tui => {
             if let Err(e) = secrets_tui::run() {
-                eprintln!("error: {e}");
-                std::process::exit(1);
+                fail(&e.to_string());
             }
         }
     }
+}
+
+/// `secrets run -- <cmd>`: inject every secret as an env var (name upper-cased,
+/// non-alphanumerics → `_`) into the child, then exec it.
+fn run_with_secrets(cmd: Vec<String>) {
+    let mut c = client();
+    let names = match req(&mut c, Request::List) {
+        Response::Names(n) => n,
+        Response::Error(e) => fail(&e),
+        other => unexpected(other),
+    };
+
+    let mut child = ProcCommand::new(&cmd[0]);
+    child.args(&cmd[1..]);
+    for name in names {
+        if let Response::Value(v) = req(&mut c, Request::Get { name: name.clone() }) {
+            if let Ok(s) = String::from_utf8(v) {
+                child.env(env_key(&name), s);
+            }
+        }
+    }
+    let status = child.status().unwrap_or_else(|e| {
+        eprintln!("error: cannot run `{}`: {e}", cmd[0]);
+        std::process::exit(2);
+    });
+    std::process::exit(status.code().unwrap_or(1));
+}
+
+fn env_key(name: &str) -> String {
+    name.chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() {
+                ch.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn client() -> Client {
+    let path = default_socket_path();
+    Client::connect(&path).unwrap_or_else(|e| {
+        eprintln!(
+            "error: cannot reach secretsd at {} ({e}); is it running?",
+            path.display()
+        );
+        std::process::exit(2);
+    })
+}
+
+fn req(c: &mut Client, r: Request) -> Response {
+    c.request(&r).unwrap_or_else(|e| {
+        eprintln!("error: IPC failed: {e}");
+        std::process::exit(2);
+    })
+}
+
+fn fail(msg: &str) -> ! {
+    eprintln!("error: {msg}");
+    std::process::exit(1);
+}
+
+fn unexpected(r: Response) -> ! {
+    eprintln!("error: unexpected daemon response: {r:?}");
+    std::process::exit(2);
 }

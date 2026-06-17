@@ -29,7 +29,7 @@ dispatch2.workspace = true
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 secrets-testkit.workspace = true
 
-# Linux-only deps (PC/SC for YubiKey, peer creds) added when those land:
-# [target.'cfg(target_os = "linux")'.dependencies]
-# nix = "..."
-# pcsc = "..."
+# Linux-only deps.
+[target.'cfg(target_os = "linux")'.dependencies]
+nix.workspace = true
+# pcsc = "..."  # YubiKey custodian, when it lands
