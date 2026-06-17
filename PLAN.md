@@ -34,15 +34,17 @@ The point of the `SecretStore` / `KeyCustodian` / `ApprovalProvider` seams is th
 
 ## Build status (live)
 
-Working, tested, committed (33 tests; macOS native + Linux cross-check; clippy `-D warnings` + fmt clean):
+Working, tested, committed (~44 tests; macOS native + Linux cross-check; clippy `-D warnings` + fmt clean):
 - **Phase 0** ✅ scaffold.
-- **Phase 1** ✅ core (AES-256-GCM, `FileStore`, `PassphraseCustodian`, `Vault`, per-secret DEK + recovery/escrow) · ⏳ macOS Keychain store + SE/YubiKey custodians.
+- **Phase 1** ✅ core (AES-256-GCM, `FileStore`, `PassphraseCustodian`, `Vault`, per-secret DEK + recovery/escrow); threat model in [SECURITY.md](./SECURITY.md) · ⏳ macOS Keychain store + SE/YubiKey custodians runtime-verify.
 - **Phase 1/2 macOS FFI** ✅ compiles against Apple frameworks (`SecureEnclaveCustodian`, `KeychainStore`, `CodeSignVerifier`, `BiometricApproval`) — runtime behind `#[ignore]` hardware tests.
 - **Phase 2** ✅ authorization + approval-mode engine (`never/cached/always`), framed IPC, Unix-socket daemon, caller-auth (macOS code-signing / Linux `SO_PEERCRED`).
 - **Phase 3** ✅ runnable `secrets` CLI (`status/get/set/list/delete/run`) + `secretsd` main.
+- **Phase 4** ✅ SSH agent wire protocol + no-panic fuzz sweep · ⏳ SE/YubiKey signing + agent socket + interop.
 - **Phase 5** ✅ ratatui TUI with headless render tests.
+- **Phase 6** ✅ pure `GuiViewModel` + Liquid-Glass guard (tested) + AppKit shell (compiles) · ⏳ full window/delegate UI.
 
-Remaining: **Phase 4** (SSH agent), **Phase 6** (AppKit GUI), **Phase 7** (packaging), **Phases 8–10** (deferred: iCloud / GPG / FSKit). Hardware-only paths (SE, YubiKey, Touch ID, signing) ship behind `#[ignore]`.
+Remaining: **Phase 4/6** runtime (hardware + GUI session), **Phase 7** (signing/notarization/Homebrew — needs the build machine + Apple account), **Phases 8–10** (deferred: iCloud / GPG / FSKit). Hardware-only paths (SE, YubiKey, Touch ID, signing) ship behind `#[ignore]`.
 
 ---
 
