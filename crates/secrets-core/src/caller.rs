@@ -5,6 +5,7 @@
 //! answer "may it read *this* secret".
 
 use crate::Result;
+use std::os::fd::BorrowedFd;
 
 /// A verified identity of a process connected to the daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,9 +27,9 @@ impl CallerIdentity {
     }
 }
 
-/// Resolves the verified identity of a connection's peer. Implementations must
-/// **never trust the PID** (RESEARCH §5) — macOS uses the audit token, Linux
-/// `SO_PEERCRED`.
+/// Resolves the verified identity of a connection's peer, given that peer's
+/// socket file descriptor. Implementations must **never trust the PID**
+/// (RESEARCH §5) — macOS reads the audit token, Linux `SO_PEERCRED`.
 pub trait CallerVerifier: Send + Sync {
-    fn verify(&self) -> Result<CallerIdentity>;
+    fn verify(&self, peer: BorrowedFd<'_>) -> Result<CallerIdentity>;
 }

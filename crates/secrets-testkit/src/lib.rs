@@ -249,7 +249,7 @@ impl FakeCallerVerifier {
 }
 
 impl CallerVerifier for FakeCallerVerifier {
-    fn verify(&self) -> Result<CallerIdentity> {
+    fn verify(&self, _peer: std::os::fd::BorrowedFd<'_>) -> Result<CallerIdentity> {
         Ok(self.identity.clone())
     }
 }

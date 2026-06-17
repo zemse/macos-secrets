@@ -1,11 +1,23 @@
-//! macOS backends (Phases 1/2):
-//! - Secure-Enclave [`KeyCustodian`](secrets_core::KeyCustodian) — P-256 key,
-//!   ECIES DEK wrap/unwrap, `SecAccessControl` biometric ACL.
-//! - Keychain [`SecretStore`](secrets_core::SecretStore) — data-protection
-//!   keychain, ACL'd, optionally iCloud-syncable.
-//! - Code-signing caller verification — `audit_token` → `SecCode` →
-//!   `SecRequirement` (Team ID `F6243N2BNU`).
-//! - [`ApprovalProvider`](secrets_core::ApprovalProvider) — `LAContext`
-//!   biometric prompt (objc2; reference shape from `../gm`).
+//! macOS platform backends (Phases 1/2). All `unsafe`/FFI is confined here.
 //!
-//! Stubs only in Phase 0.
+//! - [`secure_enclave`] — Secure-Enclave `KeyCustodian` (P-256, ECIES DEK wrap).
+//! - [`keychain`] — data-protection-keychain `SecretStore`.
+//! - [`caller`] — audit-token + code-signing `CallerVerifier` (Team ID pinned).
+//! - [`approval`] — `LAContext` biometric `ApprovalProvider`.
+//!
+//! ⚠️ These compile against the real Apple frameworks but their *runtime*
+//! behaviour (Secure Enclave, Touch ID, code-signing) is exercised only by
+//! `#[ignore]`d hardware tests — CI cannot run them. See PLAN testing §.
+
+pub mod approval;
+pub mod caller;
+pub mod keychain;
+pub mod secure_enclave;
+
+pub use approval::BiometricApproval;
+pub use caller::CodeSignVerifier;
+pub use keychain::KeychainStore;
+pub use secure_enclave::SecureEnclaveCustodian;
+
+/// The PRIVACYTECH SOFTWARE Apple Developer Team ID (Phase 0 decision).
+pub const TEAM_ID: &str = "F6243N2BNU";

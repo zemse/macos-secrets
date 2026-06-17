@@ -10,7 +10,10 @@ use secrets_core::{AccessEngine, ApprovalMode, CallerVerifier};
 use secrets_proto::{PROTOCOL_VERSION, Request, Response, read_frame, write_frame};
 use std::{
     io,
-    os::unix::net::{UnixListener, UnixStream},
+    os::{
+        fd::AsFd,
+        unix::net::{UnixListener, UnixStream},
+    },
     sync::Arc,
 };
 
@@ -42,7 +45,7 @@ impl Daemon {
 
     fn handle_conn(&self, mut stream: UnixStream) -> io::Result<()> {
         // Verify the peer once per connection (never trust the PID — RESEARCH §5).
-        let caller = match self.verifier.verify() {
+        let caller = match self.verifier.verify(stream.as_fd()) {
             Ok(c) => c,
             Err(e) => {
                 let _ = write_frame(&mut stream, &Response::Error(e.to_string()));
