@@ -32,6 +32,10 @@ enum Command {
     },
     /// Launch the terminal UI.
     Tui,
+    /// git smudge filter: fill `{{secret:NAME}}` placeholders on checkout (stdin→stdout).
+    GitSmudge,
+    /// git clean filter: restore placeholders from values on commit (stdin→stdout).
+    GitClean,
 }
 
 fn main() {
@@ -96,7 +100,48 @@ fn main() {
                 fail(&e.to_string());
             }
         }
+        Command::GitSmudge => {
+            let map: std::collections::HashMap<String, String> = fetch_all().into_iter().collect();
+            let mut input = String::new();
+            std::io::stdin()
+                .read_to_string(&mut input)
+                .expect("read stdin");
+            let out = secrets_core::template::smudge(&input, |n| map.get(n).cloned());
+            std::io::stdout()
+                .write_all(out.as_bytes())
+                .expect("write stdout");
+        }
+        Command::GitClean => {
+            let secrets = fetch_all();
+            let mut input = String::new();
+            std::io::stdin()
+                .read_to_string(&mut input)
+                .expect("read stdin");
+            let out = secrets_core::template::clean(&input, &secrets);
+            std::io::stdout()
+                .write_all(out.as_bytes())
+                .expect("write stdout");
+        }
     }
+}
+
+/// Fetch every secret as `(name, value)`, skipping non-UTF-8 values.
+fn fetch_all() -> Vec<(String, String)> {
+    let mut c = client();
+    let names = match req(&mut c, Request::List) {
+        Response::Names(n) => n,
+        Response::Error(e) => fail(&e),
+        other => unexpected(other),
+    };
+    let mut out = Vec::new();
+    for name in names {
+        if let Response::Value(v) = req(&mut c, Request::Get { name: name.clone() }) {
+            if let Ok(s) = String::from_utf8(v) {
+                out.push((name, s));
+            }
+        }
+    }
+    out
 }
 
 /// `secrets run -- <cmd>`: inject every secret as an env var (name upper-cased,
