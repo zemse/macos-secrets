@@ -48,37 +48,38 @@ The point of the `SecretStore` / `KeyCustodian` / `ApprovalProvider` seams is th
 Two orthogonal axes — **storage backends** (where bytes live) × **key custodians** (what protects the DEK / signs). RESEARCH §4.1.
 
 **Backend abstraction (🌐 all in `secrets-core`, no `cfg`):**
-- [ ] `SecretStore` trait (storage axis): `put`/`get`/`list`/`delete` of opaque encrypted records + a `Capabilities` descriptor (max size, supports-large-files, syncable, platforms). 🔒
-- [ ] `KeyCustodian` trait (protection axis): `wrap(dek)` / `unwrap(blob)` (and later `sign`) without releasing key material + `Capabilities` (hardware-bound, per-access-presence, needs-device-present, platforms). 🔒
-- [ ] `ApprovalProvider` trait (presence axis — RESEARCH §5.1): `require_approval(reason)`; impls registered per platform. (Providers built in Phase 2.) 🔒
-- [ ] `Clock` + `Rng` determinism seams in `secrets-core` (inject real impls in prod, fakes in tests). 🧪
-- [ ] Backend registry: expose only backends/custodians/providers available on the **running OS** (RESEARCH §4.2); selecting an unavailable one → clean runtime error, never panic. Capability/combo validation; per-machine default (macOS: sandbox-file × SE; Linux: sandbox-file × {YubiKey \| passphrase}). Surface capabilities to CLI/TUI/GUI for per-secret / per-namespace selection.
+- [x] `SecretStore` trait (storage axis): `put`/`get`/`list`/`delete` of opaque encrypted records + a `StoreCapabilities` descriptor (max size, supports-large-files, syncable, platforms). 🔒
+- [x] `KeyCustodian` trait (protection axis): `wrap(dek)` / `unwrap(blob)` without releasing key material + `CustodianCapabilities` (hardware-bound, per-access-presence, needs-device-present, platforms). 🔒
+- [x] `ApprovalProvider` trait (presence axis — RESEARCH §5.1): `require_approval(reason)`. (Provider impls built in Phase 2.) 🔒
+- [x] `Clock` + `Rng` determinism seams in `secrets-core` (`SystemClock`/`OsRng` in prod; `FakeClock`/`SeededRng` in testkit). 🧪
+- [x] `Vault` engine: per-secret DEK, multi-recipient wrap, envelope encrypt/decrypt (ties store + custodians). 🔒
+- [ ] Backend registry: expose only backends/custodians/providers available on the **running OS** (RESEARCH §4.2); selecting an unavailable one → clean runtime error, never panic. Capability/combo validation; per-machine default (macOS: sandbox-file × SE; Linux: sandbox-file × {YubiKey \| passphrase}). Surface capabilities to CLI/TUI/GUI for per-secret / per-namespace selection. *(deferred to Phase 3 wiring)*
 
 **Storage backends:**
-- [ ] 🌐 **Sandbox-file store** (arbitrary size, large files): secret schema `{ id, name/namespace, value (ciphertext+nonce+tag), backend-refs, approval-mode, metadata, created/updated, version }` (encrypted SQLite via `rusqlite` vs structured encrypted blob); path resolution, atomic writes, versioning/migration header. AEAD: AES-256-GCM default (`ring` or RustCrypto `aes-gcm`); pluggable XChaCha20-Poly1305 / AES-GCM-SIV (**RustCrypto only — `ring` supports neither**). Per-secret unique nonces; `zeroize` all key/plaintext buffers. *Portable — but it is only as safe as its custodian (esp. on Linux, where there's no OS store behind it).* 🔒
-- [ ] 🍎 **Keychain store** (KB-scale, ACL'd, iCloud-syncable): `kSecClassGenericPassword` + `kSecUseDataProtectionKeychain` + `SecAccessControl`; enforce a size guard; expose a `synchronizable` option. *macOS-only; not registered on Linux.* 🔒
+- [x] 🌐 **Sandbox-file store** (`FileStore`): JSON-on-disk (`serde`), atomic write-temp-then-rename, version header + migration hook. (Encrypted-SQLite variant deferred — JSON blob is sufficient and simpler.) AEAD via `crypto::seal/open` (AES-256-GCM, RustCrypto; per-secret nonce; `Zeroizing` buffers). 🔒
+- [ ] 🍎 **Keychain store** (KB-scale, ACL'd, iCloud-syncable): `kSecClassGenericPassword` + `kSecUseDataProtectionKeychain` + `SecAccessControl`; size guard; `synchronizable` option. *macOS-only; not registered on Linux.* 🔒
 
 **Key custodians:**
-- [ ] 🍎 **Secure-Enclave custodian** (macOS default): create P-256 key (`security-framework` / `secure-enclave-rs`) with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` + `SecAccessControl` (`.userPresence` / `.biometryCurrentSet`); ECIES wrap/unwrap of the DEK (`ECIESEncryptionCofactorVariableIVX963SHA256AESGCM`); store SE key as opaque blob in a `kSecClassGenericPassword` item (Secretive pattern). 🔒
-- [ ] 🌐 **YubiKey custodian:** PIV ECC key wrap/sign. **Prefer a single `pcsc`/`yubikey`-crate path that works on both OSes**; (macOS alt: CryptoTokenKit→`SecKey`, Secretive `SmartCardSecretKit` pattern). Handle token-absent / touch-required / PIN states. The token's **touch-to-sign is the natural Linux presence proof** (§5.1). 🔒
-- [ ] 🌐 **Passphrase (software) custodian:** Argon2id-derived KEK; the portable baseline + recovery/escrow path (below). 🔒
-- [ ] ⏳ AWS KMS custodian (🌐, `aws-sdk-kms`) and TPM 2.0 (🐧, `tss-esapi`) — deferred to TASKS.md; the abstraction must not preclude them.
+- [ ] 🍎 **Secure-Enclave custodian** (macOS default): P-256 key (`security-framework`) + `SecAccessControl`, ECIES DEK wrap/unwrap, SE key stored as opaque blob (Secretive pattern). 🔒
+- [ ] 🌐 **YubiKey custodian:** PIV ECC key wrap/sign via `pcsc`/`yubikey`; token-absent / touch / PIN handling. 🔒
+- [x] 🌐 **Passphrase (software) custodian** (`PassphraseCustodian`): Argon2id-derived KEK wrapping the DEK; the portable baseline + recovery/escrow path. 🔒
+- [ ] ⏳ AWS KMS custodian (🌐, `aws-sdk-kms`) and TPM 2.0 (🐧, `tss-esapi`) — deferred to TASKS.md; abstraction must not preclude them.
 
 **DEK lifecycle & recovery:**
-- [ ] Per-secret (or per-namespace) DEK: generate, wrap with the secret's chosen custodian, hold in memory only transiently, `zeroize` after use. (Per-secret wrapping makes per-secret biometric gating *cryptographic*, not just policy — review item A.) 🔒
-- [ ] **Recovery:** the passphrase custodian independently wraps each DEK as escrow (mechanism here in core; `secrets recover` command in Phase 3). Threat-model note: the escrow blob is brute-forceable offline → security ceiling = max(SE/biometric, passphrase strength); Argon2id params are security-critical (review item B). 🔒
+- [x] Per-secret DEK: generated, wrapped for every custodian, held in `Zeroizing`. (Per-secret wrapping makes per-secret unlock *cryptographic* — review item A.) 🔒
+- [x] **Recovery:** passphrase custodian independently wraps each DEK as escrow (multi-recipient `WrappedDek`); recover by rebuilding a `Vault` with only the passphrase custodian. (`secrets recover` CLI command → Phase 3.) 🔒
 
-🧪 **Testable infra & tests** (the foundation — must be rock-solid; all run on both OS runners):
-- [ ] **Build `secrets-testkit`**: `InMemoryStore`, `TestCustodian` (software AEAD, seeded key), `ScriptedApprovalProvider`, `FakeCallerVerifier`, KAT vectors, old-format fixtures. Add as a workspace member + dev-dependency.
-- [ ] Unit: round-trip put/get/list/delete per store×custodian combo (file×passphrase, file×TestCustodian, in-memory×…); empty/large values; duplicate-name handling.
-- [ ] Property (`proptest`): `decrypt(encrypt(x)) == x` for arbitrary bytes & sizes; **every encryption uses a fresh nonce** (collect N, assert all distinct); `SecretRecord` serde round-trips losslessly.
-- [ ] Negative/tamper: single-bit ciphertext flip → `DecryptionFailed`; wrong custodian → fail; truncated/corrupt record → typed error, never panic.
-- [ ] KAT: pin the AEAD against fixed NIST/RFC test vectors (guards against an accidental cipher/param change).
-- [ ] Recovery: passphrase-escrow wraps the DEK; drop the primary custodian, recover via passphrase; **wrong passphrase fails**; assert Argon2id cost params.
-- [ ] Migration: load a vN-1 fixture store → auto-upgrades to vN, data intact.
-- [ ] Determinism: nonce/DEK generation seeded via `Rng`; `Cached` expiry driven by fake `Clock`.
-- [ ] zeroize: assert key/plaintext buffers use `Zeroizing` (drop-scrub) on the hot paths.
-- [ ] Threat-model doc: confidentiality rests on the chosen **custodian (SE / YubiKey) + presence**, not on container/keychain location (RESEARCH §3); document each backend's guarantees **and the weaker Linux story** (no SE/keychain; protection = custodian + approval).
+🧪 **Testable infra & tests** — ✅ **15 tests green on macOS; whole workspace cross-compiles for Linux:**
+- [x] **`secrets-testkit`** built: `InMemoryStore`, `TestCustodian`, `ScriptedApprovalProvider`, `SeededRng`, `FakeClock`, `in_memory_vault`. (`FakeCallerVerifier` → Phase 2, when the `CallerVerifier` trait exists.)
+- [x] Unit round-trip (`roundtrip.rs`): in-memory + file backends; empty/large (1 MB) values; duplicate-overwrite; list/delete; missing-delete errors; persistence across reopen.
+- [x] Property (`property.rs`, `proptest`): `open(seal(x)) == x` for arbitrary bytes/sizes; nonce uniqueness over 2000 seals under `OsRng`.
+- [x] Negative/tamper (`tamper.rs`): tag bit-flip, ciphertext-body flip, wrong key, truncated/empty → typed error, no panic.
+- [x] KAT (`crypto_kat.rs`): McGrew–Viega GCM Test Case 14 pins AES-256-GCM.
+- [x] Recovery (`recovery.rs`): escrow recovery after losing primary; wrong passphrase fails.
+- [x] Migration (`migration.rs`): v0 → current upgrade keeps data; future version refused.
+- [x] Determinism: `SeededRng` drives reproducible nonces/DEKs in tests; `FakeClock` ready for Phase 2 cache tests.
+- [x] zeroize: `Zeroizing` on DEK/plaintext hot paths (`crypto::open`, `Vault`, `PassphraseCustodian`).
+- [ ] Threat-model doc (`SECURITY.md`): confidentiality rests on custodian + presence, not location; per-backend guarantees + the weaker Linux story. *(deferred to Phase 7 security pass)*
 
 ## Phase 2 — Daemon + caller authentication (🔒 the core security mechanism)
 - [ ] `secretsd`: bind a Unix domain socket in a known per-user location; accept loop; per-connection session handling.

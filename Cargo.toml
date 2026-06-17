@@ -4,6 +4,7 @@ members = [
     "crates/secrets-core",
     "crates/secrets-proto",
     "crates/secrets-platform",
+    "crates/secrets-testkit",
     "crates/secrets-tui",
     "crates/secretsd",
     "crates/secrets-bin",
@@ -23,6 +24,7 @@ repository = "https://github.com/zemse/secrets"
 secrets-core = { path = "crates/secrets-core", version = "0.0.0" }
 secrets-proto = { path = "crates/secrets-proto", version = "0.0.0" }
 secrets-platform = { path = "crates/secrets-platform", version = "0.0.0" }
+secrets-testkit = { path = "crates/secrets-testkit", version = "0.0.0" }
 secrets-tui = { path = "crates/secrets-tui", version = "0.0.0" }
 
 # Shared third-party deps (kept minimal; backend/UI deps are added per phase).
@@ -31,3 +33,13 @@ zeroize = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive"] }
+
+# Crypto (Phase 1): RustCrypto AEAD + Argon2id KDF + OS entropy.
+aes-gcm = "0.10"
+argon2 = "0.5"
+getrandom = "0.2"
+
+# Dev / test tooling.
+proptest = "1"
+tempfile = "3"
+hex = "0.4"

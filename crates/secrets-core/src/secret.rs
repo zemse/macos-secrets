@@ -23,29 +23,44 @@ pub enum ApprovalMode {
     Always,
 }
 
-/// Which storage backend + custodian protect a given record.
+/// One copy of a record's Data Encryption Key, wrapped by a particular custodian.
+///
+/// A record carries one entry per custodian that can unlock it — typically the
+/// primary (Secure Enclave / YubiKey) **plus** a passphrase-escrow entry, so the
+/// secret is recoverable if the primary device/key is lost (RESEARCH §4, review
+/// item B). Each entry wraps the *same* DEK.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackendRefs {
-    /// `StoreCapabilities::id` of the storage backend holding the bytes.
-    pub store: String,
-    /// `CustodianCapabilities::id` of the custodian wrapping the DEK.
-    pub custodian: String,
+pub struct WrappedDek {
+    /// `CustodianCapabilities::id` of the custodian that produced `blob`.
+    pub custodian_id: String,
+    /// Opaque wrapped-DEK blob, meaningful only to that custodian.
+    pub blob: Vec<u8>,
 }
 
 /// An opaque, already-encrypted secret record as persisted by a [`SecretStore`].
 ///
-/// The store never sees plaintext: `ciphertext` is AEAD output and the DEK that
-/// produced it is wrapped by the record's custodian.
+/// The store never sees plaintext: `ciphertext` is AEAD output and every entry in
+/// `wrapped_deks` is the DEK wrapped by some custodian.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecretRecord {
     pub id: SecretId,
     pub name: SecretName,
-    /// AEAD ciphertext (nonce + tag embedded per the store's on-disk format).
+    /// AEAD ciphertext of the secret value (`nonce || ct || tag`).
     pub ciphertext: Vec<u8>,
-    /// The DEK for this record, wrapped by `backend_refs.custodian`.
-    pub wrapped_dek: Vec<u8>,
-    pub backend_refs: BackendRefs,
+    /// The DEK, wrapped once per custodian that may unlock this record.
+    pub wrapped_deks: Vec<WrappedDek>,
+    /// `StoreCapabilities::id` of the storage backend holding this record.
+    pub store_id: String,
     pub approval_mode: ApprovalMode,
     /// On-disk format version, for migration.
     pub version: u32,
+}
+
+impl SecretRecord {
+    /// The wrapped-DEK entry for a given custodian, if present.
+    pub fn wrapped_for(&self, custodian_id: &str) -> Option<&WrappedDek> {
+        self.wrapped_deks
+            .iter()
+            .find(|w| w.custodian_id == custodian_id)
+    }
 }

@@ -1,0 +1,14 @@
+[package]
+name = "secrets-testkit"
+description = "Test doubles for the `secrets` workspace: in-memory store, software custodian, scripted approval, fake clock/RNG. Dev use only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+secrets-core.workspace = true
+zeroize.workspace = true

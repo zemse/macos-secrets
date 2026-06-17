@@ -7,22 +7,35 @@
 //!   material (protection).
 //! - [`ApprovalProvider`] — *who* approved this access (presence).
 //!
+//! [`Vault`] is the engine that ties a store + custodians together with
+//! envelope encryption. Concrete cross-platform backends live here too
+//! ([`FileStore`], [`PassphraseCustodian`]); OS-specific ones (Secure Enclave,
+//! Keychain, YubiKey) live in `secrets-platform`.
+//!
 //! This crate carries **no platform `cfg`** and compiles on every target.
-//! OS-specific implementations live in `secrets-platform` and are registered
-//! at runtime; selecting one unavailable on the running OS is a clean
-//! [`Error::Unsupported`], never a panic.
 
 mod approval;
+pub mod clock;
+pub mod crypto;
 mod custodian;
 mod error;
+pub mod file_store;
+mod passphrase;
+pub mod rng;
 mod secret;
 mod store;
+mod vault;
 
 pub use approval::ApprovalProvider;
+pub use clock::{Clock, SystemClock};
 pub use custodian::{CustodianCapabilities, KeyCustodian};
 pub use error::{Error, Result};
-pub use secret::{ApprovalMode, BackendRefs, SecretId, SecretName, SecretRecord};
+pub use file_store::FileStore;
+pub use passphrase::PassphraseCustodian;
+pub use rng::{OsRng, Rng, RngExt};
+pub use secret::{ApprovalMode, SecretId, SecretName, SecretRecord, WrappedDek};
 pub use store::{SecretStore, StoreCapabilities};
+pub use vault::Vault;
 
 /// Target platforms a backend/custodian/provider can run on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
