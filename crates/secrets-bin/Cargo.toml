@@ -1,0 +1,21 @@
+[package]
+name = "secrets-bin"
+description = "The `secrets` CLI client. (Package name is `secrets-bin` because `secrets`/`secrets-cli` are taken on crates.io; the installed binary is `secrets`.)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "secrets"
+path = "src/main.rs"
+
+[dependencies]
+secrets-core.workspace = true
+secrets-proto.workspace = true
+secrets-platform.workspace = true
+secrets-tui.workspace = true
+clap.workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "secrets-tui"
+description = "ratatui terminal UI for the `secrets` manager (the primary GUI surface on Linux)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+secrets-core.workspace = true
+secrets-proto.workspace = true
+# ratatui + crossterm added in Phase 5.

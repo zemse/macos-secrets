@@ -1,0 +1,19 @@
+[package]
+name = "secretsd"
+description = "The `secrets` broker daemon: owns the store and vends secrets over a Unix socket with caller verification + approval."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "secretsd"
+path = "src/main.rs"
+
+[dependencies]
+secrets-core.workspace = true
+secrets-proto.workspace = true
+secrets-platform.workspace = true

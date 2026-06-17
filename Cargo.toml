@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/secrets-core",
+    "crates/secrets-proto",
+    "crates/secrets-platform",
+    "crates/secrets-tui",
+    "crates/secretsd",
+    "crates/secrets-bin",
+    "crates/secrets-gui",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["Soham Zemse <soham@zemse.in>"]
+repository = "https://github.com/zemse/secrets"
+
+[workspace.dependencies]
+# Internal crates (version kept for when publishing is enabled — see TASKS.md).
+secrets-core = { path = "crates/secrets-core", version = "0.0.0" }
+secrets-proto = { path = "crates/secrets-proto", version = "0.0.0" }
+secrets-platform = { path = "crates/secrets-platform", version = "0.0.0" }
+secrets-tui = { path = "crates/secrets-tui", version = "0.0.0" }
+
+# Shared third-party deps (kept minimal; backend/UI deps are added per phase).
+thiserror = "2"
+zeroize = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }

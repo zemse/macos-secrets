@@ -1,0 +1,27 @@
+[package]
+name = "secrets-platform"
+description = "The only crate with platform cfg + unsafe/FFI: macOS (SE/Keychain/code-signing/LAContext) and Linux (PC-SC/peer-creds) backends."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+secrets-core.workspace = true
+thiserror.workspace = true
+
+# macOS-only deps (Secure Enclave, Keychain, code-signing, LAContext) are added
+# in Phases 1/2 under the target table below, so a Linux build never compiles them:
+# [target.'cfg(target_os = "macos")'.dependencies]
+# security-framework = "..."
+# core-foundation = "..."
+# objc2 = "..."  # + objc2-foundation, objc2-local-authentication, block2, dispatch2
+# libc = "..."
+#
+# Linux-only deps (PC/SC for YubiKey, peer creds) likewise:
+# [target.'cfg(target_os = "linux")'.dependencies]
+# nix = "..."
+# pcsc = "..."

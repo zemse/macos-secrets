@@ -1,0 +1,5 @@
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt"]
+# Used to cross-check the Linux cfg path from macOS (`cargo check --target ...`).
+targets = ["x86_64-unknown-linux-gnu"]

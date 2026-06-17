@@ -1,0 +1,21 @@
+[package]
+name = "secrets-gui"
+description = "AppKit GUI for the `secrets` manager, all-Rust via objc2 (macOS-only; compiles to a stub elsewhere)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "secrets-gui"
+path = "src/main.rs"
+
+# macOS-only deps so a Linux workspace build never compiles AppKit bindings.
+[target.'cfg(target_os = "macos")'.dependencies]
+secrets-core.workspace = true
+secrets-proto.workspace = true
+secrets-platform.workspace = true
+# objc2 + objc2-app-kit (Liquid Glass) added in Phase 6.
