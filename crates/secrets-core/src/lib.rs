@@ -22,6 +22,7 @@ pub mod crypto;
 mod custodian;
 mod error;
 pub mod file_store;
+pub mod gpg;
 mod passphrase;
 mod policy;
 pub mod rng;
