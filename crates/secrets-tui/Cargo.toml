@@ -12,4 +12,5 @@ publish = false
 [dependencies]
 secrets-core.workspace = true
 secrets-proto.workspace = true
-# ratatui + crossterm added in Phase 5.
+ratatui.workspace = true
+crossterm.workspace = true
