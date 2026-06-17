@@ -14,24 +14,30 @@
 //!
 //! This crate carries **no platform `cfg`** and compiles on every target.
 
+mod access;
 mod approval;
+mod caller;
 pub mod clock;
 pub mod crypto;
 mod custodian;
 mod error;
 pub mod file_store;
 mod passphrase;
+mod policy;
 pub mod rng;
 mod secret;
 mod store;
 mod vault;
 
+pub use access::{AccessEngine, AuditEntry};
 pub use approval::ApprovalProvider;
+pub use caller::{CallerIdentity, CallerVerifier};
 pub use clock::{Clock, SystemClock};
 pub use custodian::{CustodianCapabilities, KeyCustodian};
 pub use error::{Error, Result};
 pub use file_store::FileStore;
 pub use passphrase::PassphraseCustodian;
+pub use policy::{Policy, Rule};
 pub use rng::{OsRng, Rng, RngExt};
 pub use secret::{ApprovalMode, SecretId, SecretName, SecretRecord, WrappedDek};
 pub use store::{SecretStore, StoreCapabilities};

@@ -1,0 +1,133 @@
+//! `AccessEngine` — the daemon-side gate that enforces, in order (RESEARCH §5,
+//! §5.1), on every privileged read:
+//!
+//! 1. **authorization** — caller must be allowed by [`Policy`] (default-deny);
+//! 2. **approval mode** — `never` (silent), `cached(d)` (one prompt, reused for
+//!    `d` seconds via the injected [`Clock`]), or `always` (prompt every time);
+//! 3. **decrypt** — only then does the [`Vault`] unwrap + decrypt.
+//!
+//! Every attempt (allowed or denied) is appended to an in-memory audit log.
+//! Transport (the Unix socket) wraps this in Phase 2; the engine itself is pure
+//! and fully testable with the testkit fakes + `FakeClock`.
+
+use crate::{
+    Clock, Error, Result, approval::ApprovalProvider, caller::CallerIdentity, policy::Policy,
+    secret::ApprovalMode, vault::Vault,
+};
+use std::{collections::HashMap, sync::Mutex};
+use zeroize::Zeroizing;
+
+/// One recorded access attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditEntry {
+    pub op: &'static str,
+    pub secret: String,
+    pub caller: String,
+    pub allowed: bool,
+    pub at_unix: u64,
+}
+
+pub struct AccessEngine {
+    vault: Vault,
+    approval: Box<dyn ApprovalProvider>,
+    policy: Policy,
+    clock: Box<dyn Clock>,
+    /// (code_id, secret) → last-approved unix time, for `Cached` mode.
+    approved_at: Mutex<HashMap<(String, String), u64>>,
+    audit: Mutex<Vec<AuditEntry>>,
+}
+
+impl AccessEngine {
+    pub fn new(
+        vault: Vault,
+        approval: Box<dyn ApprovalProvider>,
+        policy: Policy,
+        clock: Box<dyn Clock>,
+    ) -> Self {
+        Self {
+            vault,
+            approval,
+            policy,
+            clock,
+            approved_at: Mutex::new(HashMap::new()),
+            audit: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn policy_mut(&mut self) -> &mut Policy {
+        &mut self.policy
+    }
+
+    /// Authorize + approve + decrypt the secret named `name` for `caller`.
+    pub fn get(&self, name: &str, caller: &CallerIdentity) -> Result<Zeroizing<Vec<u8>>> {
+        if !self.policy.is_allowed(name, caller) {
+            self.record("get", name, caller, false);
+            return Err(Error::CallerRejected(format!(
+                "{} is not authorized to read `{name}`",
+                caller.display_name
+            )));
+        }
+
+        let mode = self
+            .policy
+            .approval_mode_for(name, self.vault.approval_mode(name)?);
+
+        if let Err(e) = self.enforce_approval(name, caller, mode) {
+            self.record("get", name, caller, false);
+            return Err(e);
+        }
+
+        let value = self.vault.get(name)?;
+        self.record("get", name, caller, true);
+        Ok(value)
+    }
+
+    fn enforce_approval(
+        &self,
+        name: &str,
+        caller: &CallerIdentity,
+        mode: ApprovalMode,
+    ) -> Result<()> {
+        match mode {
+            ApprovalMode::Never => Ok(()),
+            ApprovalMode::Always => self.approval.require_approval(&reason(caller, name)),
+            ApprovalMode::Cached { seconds } => {
+                let key = (caller.code_id.clone().unwrap_or_default(), name.to_string());
+                let now = self.clock.now_unix();
+                {
+                    let cache = self.approved_at.lock().unwrap();
+                    if let Some(&last) = cache.get(&key) {
+                        if now.saturating_sub(last) < seconds {
+                            return Ok(()); // still within the reuse window
+                        }
+                    }
+                }
+                self.approval.require_approval(&reason(caller, name))?;
+                self.approved_at.lock().unwrap().insert(key, now);
+                Ok(())
+            }
+        }
+    }
+
+    fn record(&self, op: &'static str, secret: &str, caller: &CallerIdentity, allowed: bool) {
+        self.audit.lock().unwrap().push(AuditEntry {
+            op,
+            secret: secret.to_string(),
+            caller: caller.display_name.clone(),
+            allowed,
+            at_unix: self.clock.now_unix(),
+        });
+    }
+
+    /// Snapshot of the audit log (for the daemon's audit viewer / tests).
+    pub fn audit_log(&self) -> Vec<AuditEntry> {
+        self.audit.lock().unwrap().clone()
+    }
+}
+
+fn reason(caller: &CallerIdentity, secret: &str) -> String {
+    format!(
+        "\"{}\" wants to use secret \"{secret}\"",
+        caller.display_name
+    )
+}

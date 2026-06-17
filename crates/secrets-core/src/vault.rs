@@ -115,6 +115,11 @@ impl Vault {
         )))
     }
 
+    /// The approval mode recorded for `name` (consulted by the access engine).
+    pub fn approval_mode(&self, name: &str) -> Result<ApprovalMode> {
+        Ok(self.store.get(&Self::id_for(name))?.approval_mode)
+    }
+
     pub fn list(&self) -> Result<Vec<SecretName>> {
         self.store.list()
     }

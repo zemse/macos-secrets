@@ -5,8 +5,9 @@
 //! deterministic and `TestCustodian` uses a fixed key.
 
 use secrets_core::{
-    ApprovalMode, ApprovalProvider, Clock, CustodianCapabilities, Error, KeyCustodian, Platform,
-    Result, Rng, SecretId, SecretName, SecretRecord, SecretStore, StoreCapabilities,
+    ApprovalMode, ApprovalProvider, CallerIdentity, CallerVerifier, Clock, CustodianCapabilities,
+    Error, KeyCustodian, Platform, Result, Rng, SecretId, SecretName, SecretRecord, SecretStore,
+    StoreCapabilities,
     crypto::{self, KEY_LEN},
 };
 use std::{
@@ -230,6 +231,37 @@ impl ApprovalProvider for ScriptedApprovalProvider {
             Err(Error::ApprovalDenied)
         }
     }
+}
+
+// ----------------------------------------------------------------------------
+// FakeCallerVerifier — returns a chosen identity (stands in for code-signing /
+// SO_PEERCRED). Use `caller(...)` to build identities directly in tests.
+// ----------------------------------------------------------------------------
+
+pub struct FakeCallerVerifier {
+    identity: CallerIdentity,
+}
+
+impl FakeCallerVerifier {
+    pub fn new(identity: CallerIdentity) -> Self {
+        Self { identity }
+    }
+}
+
+impl CallerVerifier for FakeCallerVerifier {
+    fn verify(&self) -> Result<CallerIdentity> {
+        Ok(self.identity.clone())
+    }
+}
+
+/// Build a verified caller identity for tests.
+pub fn caller(display_name: &str, code_id: &str) -> CallerIdentity {
+    CallerIdentity::new(display_name, Some(code_id.to_string()))
+}
+
+/// An unverifiable caller (no code id) — always default-denied.
+pub fn anonymous_caller(display_name: &str) -> CallerIdentity {
+    CallerIdentity::new(display_name, None)
 }
 
 /// Convenience: a vault built on an in-memory store with a single test custodian,
