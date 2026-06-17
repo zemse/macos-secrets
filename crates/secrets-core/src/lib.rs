@@ -27,6 +27,7 @@ mod policy;
 pub mod rng;
 mod secret;
 mod store;
+pub mod sync;
 mod vault;
 
 pub use access::{AccessEngine, AuditEntry};

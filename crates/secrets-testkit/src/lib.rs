@@ -264,6 +264,40 @@ pub fn anonymous_caller(display_name: &str) -> CallerIdentity {
     CallerIdentity::new(display_name, None)
 }
 
+// ----------------------------------------------------------------------------
+// FakeCloud — an in-memory CloudBackend for sync tests (no Apple ID / CloudKit).
+// ----------------------------------------------------------------------------
+
+#[derive(Default)]
+pub struct FakeCloud {
+    records: std::collections::HashMap<String, secrets_core::sync::SyncRecord>,
+}
+
+impl FakeCloud {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl secrets_core::sync::CloudBackend for FakeCloud {
+    fn fetch_all(&self) -> Vec<secrets_core::sync::SyncRecord> {
+        self.records.values().cloned().collect()
+    }
+    fn push(&mut self, records: &[secrets_core::sync::SyncRecord]) {
+        // Upsert by name, keeping the higher revision (the server's merge view).
+        for r in records {
+            let keep = self
+                .records
+                .get(&r.name)
+                .map(|cur| r.revision >= cur.revision)
+                .unwrap_or(true);
+            if keep {
+                self.records.insert(r.name.clone(), r.clone());
+            }
+        }
+    }
+}
+
 /// Convenience: a vault built on an in-memory store with a single test custodian,
 /// using a seeded RNG — the standard fixture for crypto/store round-trip tests.
 pub fn in_memory_vault(seed: u64) -> secrets_core::Vault {
