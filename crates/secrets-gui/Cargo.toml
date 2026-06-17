@@ -1,6 +1,6 @@
 [package]
 name = "secrets-gui"
-description = "AppKit GUI for the `secrets` manager, all-Rust via objc2 (macOS-only; compiles to a stub elsewhere)."
+description = "AppKit GUI for the `secrets` manager, all-Rust via objc2 (macOS-only; pure view-model is cross-platform)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,13 +9,17 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
+[lib]
+name = "secrets_gui"
+path = "src/lib.rs"
+
 [[bin]]
 name = "secrets-gui"
 path = "src/main.rs"
 
-# macOS-only deps so a Linux workspace build never compiles AppKit bindings.
+# AppKit shell deps are macOS-only; the lib (view-model) is pure Rust and builds
+# everywhere so its tests run on both OSes.
 [target.'cfg(target_os = "macos")'.dependencies]
-secrets-core.workspace = true
-secrets-proto.workspace = true
-secrets-platform.workspace = true
-# objc2 + objc2-app-kit (Liquid Glass) added in Phase 6.
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
