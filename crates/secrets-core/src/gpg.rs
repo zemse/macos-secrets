@@ -1,8 +1,8 @@
 //! GPG `gpg.program` interface (Phase 9, RESEARCH §6). git invokes our binary as
 //! `gpg` and needs only **sign** + **verify**:
-//! - sign:   `gpg --status-fd=2 -bsau <key>`  (payload on stdin, armored detached
-//!           sig on stdout, `[GNUPG:] SIG_CREATED …` on fd 2)
-//! - verify: `gpg --status-fd=1 --verify <sig> -`  (`GOODSIG`/`VALIDSIG` on fd 1)
+//!
+//! - sign: `gpg --status-fd=2 -bsau <key>` — payload on stdin, armored detached sig on stdout, `[GNUPG:] SIG_CREATED …` on fd 2.
+//! - verify: `gpg --status-fd=1 --verify <sig> -` — `GOODSIG`/`VALIDSIG` on fd 1.
 //!
 //! This module parses git's argument vector and formats the status lines git
 //! looks for — both pure and testable. Emitting valid **OpenPGP** signature
