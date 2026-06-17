@@ -6,6 +6,8 @@
 //! many bytes of `serde_json`. Small and transport-agnostic; the daemon runs it
 //! over a Unix socket. Frames are capped to reject oversized/garbage input.
 
+pub mod ssh;
+
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     io::{self, Read, Write},

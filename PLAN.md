@@ -32,6 +32,20 @@ The point of the `SecretStore` / `KeyCustodian` / `ApprovalProvider` seams is th
 
 ---
 
+## Build status (live)
+
+Working, tested, committed (33 tests; macOS native + Linux cross-check; clippy `-D warnings` + fmt clean):
+- **Phase 0** ✅ scaffold.
+- **Phase 1** ✅ core (AES-256-GCM, `FileStore`, `PassphraseCustodian`, `Vault`, per-secret DEK + recovery/escrow) · ⏳ macOS Keychain store + SE/YubiKey custodians.
+- **Phase 1/2 macOS FFI** ✅ compiles against Apple frameworks (`SecureEnclaveCustodian`, `KeychainStore`, `CodeSignVerifier`, `BiometricApproval`) — runtime behind `#[ignore]` hardware tests.
+- **Phase 2** ✅ authorization + approval-mode engine (`never/cached/always`), framed IPC, Unix-socket daemon, caller-auth (macOS code-signing / Linux `SO_PEERCRED`).
+- **Phase 3** ✅ runnable `secrets` CLI (`status/get/set/list/delete/run`) + `secretsd` main.
+- **Phase 5** ✅ ratatui TUI with headless render tests.
+
+Remaining: **Phase 4** (SSH agent), **Phase 6** (AppKit GUI), **Phase 7** (packaging), **Phases 8–10** (deferred: iCloud / GPG / FSKit). Hardware-only paths (SE, YubiKey, Touch ID, signing) ship behind `#[ignore]`.
+
+---
+
 ## Phase 0 — Decisions & scaffolding ✅
 - [x] Confirm the four open decisions (RESEARCH §11) — **all four recommendations adopted**: direct-download/Homebrew only for v1 (no MAS build); explicit shims + defer FSKit; custom `LAContext` prompt early; SSH-signing first, GPG later/optional.
 - [x] Apple Developer **Team ID**: **`F6243N2BNU`** (PRIVACYTECH SOFTWARE) — used for the macOS code-signing `SecRequirement` and signing/notarization. (Personal team `Q85C5Q4JLB` available as fallback.)
