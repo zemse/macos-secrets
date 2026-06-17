@@ -1,17 +1,26 @@
-//! `secrets-proto` — wire types for the client⇄daemon IPC, and (Phase 4) the
-//! SSH-agent protocol (`draft-ietf-sshm-ssh-agent` / OpenSSH `PROTOCOL.agent`).
+//! `secrets-proto` — wire types + framing for the client⇄daemon IPC, and
+//! (Phase 4) the SSH-agent protocol (`draft-ietf-sshm-ssh-agent` / OpenSSH
+//! `PROTOCOL.agent`).
 //!
-//! Transport-agnostic; the daemon frames these length-prefixed over a Unix
-//! socket. Kept deliberately small and `serde`-derived. Untrusted bytes (the SSH
-//! wire path) are parsed in an isolated component — see PLAN Phase 4.
+//! Framing is length-prefixed JSON: a 4-byte big-endian length followed by that
+//! many bytes of `serde_json`. Small and transport-agnostic; the daemon runs it
+//! over a Unix socket. Frames are capped to reject oversized/garbage input.
 
-use serde::{Deserialize, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
+use std::{
+    io::{self, Read, Write},
+    os::unix::net::UnixStream,
+    path::Path,
+};
 
 /// Bumped on any breaking change to [`Request`] / [`Response`].
 pub const PROTOCOL_VERSION: u32 = 0;
 
+/// Maximum accepted frame size (16 MiB) — guards against oversized/garbage length headers.
+pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
+
 /// A request from a client (CLI / TUI / GUI) to `secretsd`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Request {
     Status,
     List,
@@ -21,11 +30,60 @@ pub enum Request {
 }
 
 /// The daemon's reply.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Response {
     Status { protocol_version: u32, ok: bool },
     Names(Vec<String>),
     Value(Vec<u8>),
     Ok,
     Error(String),
+}
+
+/// Write a length-prefixed JSON frame.
+pub fn write_frame<W: Write>(w: &mut W, msg: &impl Serialize) -> io::Result<()> {
+    let bytes = serde_json::to_vec(msg).map_err(io::Error::other)?;
+    if bytes.len() > MAX_FRAME_LEN {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "frame exceeds MAX_FRAME_LEN",
+        ));
+    }
+    w.write_all(&(bytes.len() as u32).to_be_bytes())?;
+    w.write_all(&bytes)?;
+    w.flush()
+}
+
+/// Read a length-prefixed JSON frame. Returns `UnexpectedEof` at a clean stream end.
+pub fn read_frame<R: Read, T: DeserializeOwned>(r: &mut R) -> io::Result<T> {
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len)?;
+    let n = u32::from_be_bytes(len) as usize;
+    if n > MAX_FRAME_LEN {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame exceeds MAX_FRAME_LEN",
+        ));
+    }
+    let mut buf = vec![0u8; n];
+    r.read_exact(&mut buf)?;
+    serde_json::from_slice(&buf).map_err(io::Error::other)
+}
+
+/// A blocking client over a Unix-socket connection to `secretsd`.
+pub struct Client {
+    stream: UnixStream,
+}
+
+impl Client {
+    pub fn connect(path: impl AsRef<Path>) -> io::Result<Self> {
+        Ok(Self {
+            stream: UnixStream::connect(path)?,
+        })
+    }
+
+    /// Send one request and read the daemon's reply.
+    pub fn request(&mut self, req: &Request) -> io::Result<Response> {
+        write_frame(&mut self.stream, req)?;
+        read_frame(&mut self.stream)
+    }
 }

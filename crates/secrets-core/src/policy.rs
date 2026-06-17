@@ -71,6 +71,14 @@ impl Policy {
             .is_some_and(|r| r.allowed_code_ids.contains(code_id))
     }
 
+    /// Whether `caller` is a trusted first-party identity (may manage secrets).
+    pub fn is_trusted(&self, caller: &CallerIdentity) -> bool {
+        caller
+            .code_id
+            .as_ref()
+            .is_some_and(|c| self.trusted_code_ids.contains(c))
+    }
+
     /// Effective approval mode: a policy override wins over the record's mode.
     pub fn approval_mode_for(&self, secret: &str, record_mode: ApprovalMode) -> ApprovalMode {
         self.rules

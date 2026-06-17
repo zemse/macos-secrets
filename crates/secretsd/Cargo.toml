@@ -17,3 +17,7 @@ path = "src/main.rs"
 secrets-core.workspace = true
 secrets-proto.workspace = true
 secrets-platform.workspace = true
+
+[dev-dependencies]
+secrets-testkit.workspace = true
+tempfile.workspace = true

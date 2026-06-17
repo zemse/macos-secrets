@@ -621,6 +621,7 @@ name = "secrets-proto"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -646,6 +647,8 @@ dependencies = [
  "secrets-core",
  "secrets-platform",
  "secrets-proto",
+ "secrets-testkit",
+ "tempfile",
 ]
 
 [[package]]

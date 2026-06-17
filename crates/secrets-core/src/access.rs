@@ -11,8 +11,12 @@
 //! and fully testable with the testkit fakes + `FakeClock`.
 
 use crate::{
-    Clock, Error, Result, approval::ApprovalProvider, caller::CallerIdentity, policy::Policy,
-    secret::ApprovalMode, vault::Vault,
+    Clock, Error, Result,
+    approval::ApprovalProvider,
+    caller::CallerIdentity,
+    policy::Policy,
+    secret::{ApprovalMode, SecretName},
+    vault::Vault,
 };
 use std::{collections::HashMap, sync::Mutex};
 use zeroize::Zeroizing;
@@ -80,6 +84,47 @@ impl AccessEngine {
         let value = self.vault.get(name)?;
         self.record("get", name, caller, true);
         Ok(value)
+    }
+
+    /// Store a secret. Management op — requires a trusted (first-party) caller.
+    pub fn set(
+        &self,
+        name: &str,
+        value: &[u8],
+        mode: ApprovalMode,
+        caller: &CallerIdentity,
+    ) -> Result<()> {
+        self.require_trusted(caller, "set", name)?;
+        self.vault.set(name, value, mode)?;
+        self.record("set", name, caller, true);
+        Ok(())
+    }
+
+    /// List secret names. Management op — requires a trusted caller.
+    pub fn list(&self, caller: &CallerIdentity) -> Result<Vec<SecretName>> {
+        self.require_trusted(caller, "list", "*")?;
+        self.record("list", "*", caller, true);
+        self.vault.list()
+    }
+
+    /// Delete a secret. Management op — requires a trusted caller.
+    pub fn delete(&self, name: &str, caller: &CallerIdentity) -> Result<()> {
+        self.require_trusted(caller, "delete", name)?;
+        self.vault.delete(name)?;
+        self.record("delete", name, caller, true);
+        Ok(())
+    }
+
+    fn require_trusted(&self, caller: &CallerIdentity, op: &'static str, name: &str) -> Result<()> {
+        if self.policy.is_trusted(caller) {
+            Ok(())
+        } else {
+            self.record(op, name, caller, false);
+            Err(Error::CallerRejected(format!(
+                "{} is not a trusted caller for `{op}`",
+                caller.display_name
+            )))
+        }
     }
 
     fn enforce_approval(
