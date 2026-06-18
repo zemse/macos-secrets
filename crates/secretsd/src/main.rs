@@ -79,10 +79,12 @@ fn build_policy() -> Policy {
 /// - `SECRETS_SE=1` — use the Secure Enclave custodian instead (hardware-bound
 ///   keys; requires the daemon to ship as a provisioned `.app`, else key
 ///   persistence fails with errSecMissingEntitlement).
+/// - `SECRETS_ICLOUD=1` — store records + KEK as synchronizable keychain items so
+///   they sync across the user's devices via iCloud Keychain (RESEARCH §9).
 #[cfg(target_os = "macos")]
 fn build_engine(dir: &Path) -> Result<AccessEngine, Box<dyn Error>> {
     use secrets_core::{KeyCustodian, OsRng, PerFileStore, PlaintextStore, Vault};
-    use secrets_platform::macos::{KeychainKekCustodian, SecureEnclaveCustodian};
+    use secrets_platform::macos::{KeychainKekCustodian, KeychainStore, SecureEnclaveCustodian};
 
     let approval = secrets_platform::default_approval();
     let clock = Box::new(SystemClock);
@@ -98,6 +100,16 @@ fn build_engine(dir: &Path) -> Result<AccessEngine, Box<dyn Error>> {
     }
 
     let rng = Arc::new(OsRng);
+
+    if std::env::var_os("SECRETS_ICLOUD").is_some() {
+        eprintln!("secretsd: SECRETS_ICLOUD set — records + KEK sync via iCloud Keychain");
+        let vault = Vault::new(
+            Box::new(KeychainStore::synced()),
+            vec![Box::new(KeychainKekCustodian::synced(rng.clone()))],
+            rng,
+        )?;
+        return Ok(AccessEngine::new(vault, approval, build_policy(), clock));
+    }
     let custodian: Box<dyn KeyCustodian> = if std::env::var_os("SECRETS_SE").is_some() {
         Box::new(SecureEnclaveCustodian::without_presence_gate(
             "in.zemse.secrets.dek",

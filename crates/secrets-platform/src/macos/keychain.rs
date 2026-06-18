@@ -1,10 +1,17 @@
-//! Data-protection-keychain `SecretStore` (RESEARCH §4.1). Each record is stored
-//! as a generic-password item (encrypted at rest by the keychain; on Apple
-//! silicon the class keys are SE-protected). KB-scale; not for large files.
+//! Data-protection-keychain `SecretStore` + a keychain-resident KEK custodian
+//! (RESEARCH §4.1, §9). Generic-password items are encrypted at rest by the
+//! keychain (on Apple silicon the class keys are SE-protected); KB-scale, not for
+//! large files.
 //!
-//! Note: this stores the *already-encrypted* `SecretRecord` (the keychain is a
-//! second layer, not the custodian). Pairing it with the SE custodian gives an
-//! ACL'd item whose payload is itself DEK-encrypted.
+//! Both types have a **synchronizable** mode (`kSecAttrSynchronizable`): items
+//! ride **iCloud Keychain** (end-to-end encrypted by Apple) and propagate to the
+//! user's other devices. Key-separation (RESEARCH §9): sync is only useful if the
+//! *wrapping key* is device-independent, so the synced store is paired with the
+//! synced KEK custodian — both ride iCloud Keychain, so any device decrypts.
+//!
+//! Note: the legacy generic-password APIs need **no** `keychain-access-groups`
+//! entitlement (unlike the Secure Enclave path), so this runs on a plain
+//! code-signed CLI.
 
 use secrets_core::{
     CustodianCapabilities, Error, KeyCustodian, Platform, Result, SecretId, SecretName,
@@ -13,8 +20,11 @@ use secrets_core::{
     rng::{Rng, RngExt},
 };
 use security_framework::{
-    item::{ItemClass, ItemSearchOptions, Limit},
-    passwords::{delete_generic_password, get_generic_password, set_generic_password},
+    item::{CloudSync, ItemClass, ItemSearchOptions, Limit},
+    passwords::{
+        PasswordOptions, delete_generic_password_options, generic_password,
+        set_generic_password_options,
+    },
 };
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -24,8 +34,49 @@ const SERVICE: &str = "in.zemse.secrets";
 /// Conservative KB-scale cap; the keychain is not meant for large blobs.
 const MAX_VALUE_BYTES: u64 = 16 * 1024;
 
-#[derive(Default)]
-pub struct KeychainStore;
+/// Build generic-password options for `account`, scoped to the (non-)synced store.
+fn password_options(service: &str, account: &str, synchronizable: bool) -> PasswordOptions {
+    let mut opts = PasswordOptions::new_generic_password(service, account);
+    if synchronizable {
+        opts.set_access_synchronized(Some(true));
+    }
+    opts
+}
+
+/// A keychain-backed [`SecretStore`]. `synchronizable` items sync via iCloud Keychain.
+pub struct KeychainStore {
+    synchronizable: bool,
+}
+
+impl Default for KeychainStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl KeychainStore {
+    /// Device-local items (not synced).
+    pub fn new() -> Self {
+        Self {
+            synchronizable: false,
+        }
+    }
+
+    /// iCloud-Keychain-synced items.
+    pub fn synced() -> Self {
+        Self {
+            synchronizable: true,
+        }
+    }
+
+    fn cloud_filter(&self) -> CloudSync {
+        if self.synchronizable {
+            CloudSync::MatchSyncYes
+        } else {
+            CloudSync::MatchSyncNo
+        }
+    }
+}
 
 impl SecretStore for KeychainStore {
     fn capabilities(&self) -> StoreCapabilities {
@@ -46,23 +97,29 @@ impl SecretStore for KeychainStore {
                 bytes.len()
             )));
         }
-        set_generic_password(SERVICE, &record.id.0, &bytes)
-            .map_err(|e| Error::Backend(e.to_string()))
+        set_generic_password_options(
+            &bytes,
+            password_options(SERVICE, &record.id.0, self.synchronizable),
+        )
+        .map_err(|e| Error::Backend(e.to_string()))
     }
 
     fn get(&self, id: &SecretId) -> Result<SecretRecord> {
-        let bytes =
-            get_generic_password(SERVICE, &id.0).map_err(|_| Error::NotFound(id.0.clone()))?;
+        let bytes = generic_password(password_options(SERVICE, &id.0, self.synchronizable))
+            .map_err(|_| Error::NotFound(id.0.clone()))?;
         serde_json::from_slice(&bytes).map_err(|e| Error::Backend(e.to_string()))
     }
 
     fn delete(&self, id: &SecretId) -> Result<()> {
-        delete_generic_password(SERVICE, &id.0).map_err(|_| Error::NotFound(id.0.clone()))
+        delete_generic_password_options(password_options(SERVICE, &id.0, self.synchronizable))
+            .map_err(|_| Error::NotFound(id.0.clone()))
     }
 
     fn list(&self) -> Result<Vec<SecretName>> {
         let mut opts = ItemSearchOptions::new();
         opts.class(ItemClass::generic_password())
+            .service(SERVICE)
+            .cloud_sync(self.cloud_filter())
             .load_attributes(true)
             .limit(Limit::All);
         let results = match opts.search() {
@@ -72,40 +129,48 @@ impl SecretStore for KeychainStore {
         let mut names = Vec::new();
         for r in results {
             if let Some(attrs) = r.simplify_dict() {
-                if attrs.get("svce").map(String::as_str) == Some(SERVICE) {
-                    if let Some(acct) = attrs.get("acct") {
-                        names.push(SecretName(acct.clone()));
-                    }
+                if let Some(acct) = attrs.get("acct") {
+                    names.push(SecretName(acct.clone()));
                 }
             }
         }
+        names.sort();
         Ok(names)
     }
 }
 
 pub const KEK_CUSTODIAN_ID: &str = "keychain-kek";
+/// Separate service so the KEK item never shows up in `KeychainStore::list`.
+const KEK_SERVICE: &str = "in.zemse.secrets.kek";
 const KEK_ACCOUNT: &str = "wrapping-kek";
 
-/// A [`KeyCustodian`] whose KEK is a random key kept as a login-keychain generic
-/// password (encrypted at rest by the keychain; on Apple silicon its class keys
-/// are SE-protected). It wraps each DEK with AES-256-GCM under that KEK.
+/// A [`KeyCustodian`] whose KEK is a random key kept as a keychain generic
+/// password; it wraps each DEK with AES-256-GCM under that KEK.
 ///
-/// Unlike [`super::SecureEnclaveCustodian`] this needs **no provisioning
-/// profile** — the legacy generic-password APIs don't require the
-/// `keychain-access-groups` entitlement — so it runs on a plain code-signed CLI.
-/// The trade-off: the KEK is *extractable* by this app from the unlocked
-/// keychain (`hardware_bound: false`), whereas an SE key never leaves the chip.
-/// Per-access presence is still enforced one layer up by the daemon's approval
-/// provider (LAContext), so values are not readable without Touch ID.
+/// In `synchronizable` mode the KEK rides **iCloud Keychain**, so every device
+/// sharing the iCloud account holds the same KEK and can decrypt synced records
+/// (RESEARCH §9 key-separation). Needs **no provisioning profile** (unlike
+/// [`super::SecureEnclaveCustodian`]). Trade-off: the KEK is *extractable* by this
+/// app from the unlocked keychain (`hardware_bound: false`); per-access presence
+/// is enforced one layer up by the daemon's approval provider (LAContext).
 pub struct KeychainKekCustodian {
-    account: String,
+    synchronizable: bool,
     rng: Arc<dyn Rng>,
 }
 
 impl KeychainKekCustodian {
+    /// Device-local KEK (not synced).
     pub fn new(rng: Arc<dyn Rng>) -> Self {
         Self {
-            account: KEK_ACCOUNT.to_string(),
+            synchronizable: false,
+            rng,
+        }
+    }
+
+    /// iCloud-Keychain-synced KEK (shared across the user's devices).
+    pub fn synced(rng: Arc<dyn Rng>) -> Self {
+        Self {
+            synchronizable: true,
             rng,
         }
     }
@@ -113,7 +178,11 @@ impl KeychainKekCustodian {
     /// Load the KEK from the keychain, creating + storing a fresh random one on
     /// first use.
     fn kek(&self) -> Result<Zeroizing<[u8; KEY_LEN]>> {
-        match get_generic_password(SERVICE, &self.account) {
+        match generic_password(password_options(
+            KEK_SERVICE,
+            KEK_ACCOUNT,
+            self.synchronizable,
+        )) {
             Ok(bytes) => {
                 let arr: [u8; KEY_LEN] = bytes
                     .as_slice()
@@ -123,8 +192,11 @@ impl KeychainKekCustodian {
             }
             Err(_) => {
                 let kek: [u8; KEY_LEN] = self.rng.gen_array();
-                set_generic_password(SERVICE, &self.account, &kek)
-                    .map_err(|e| Error::Backend(format!("store keychain KEK: {e}")))?;
+                set_generic_password_options(
+                    &kek,
+                    password_options(KEK_SERVICE, KEK_ACCOUNT, self.synchronizable),
+                )
+                .map_err(|e| Error::Backend(format!("store keychain KEK: {e}")))?;
                 Ok(Zeroizing::new(kek))
             }
         }

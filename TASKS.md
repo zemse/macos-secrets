@@ -21,7 +21,7 @@ v1 custodians: Secure Enclave (🍎), YubiKey (🌐), passphrase (🌐) — PLAN
 - [ ] **Linux GUI** — a GTK/`egui` front-end over the daemon IPC (CLI+TUI cover Linux in v1; AppKit GUI is macOS-only).
 
 ## Deferred main-plan phases (⏳ in PLAN.md)
-- [ ] iCloud sync — PLAN Phase 8 (RESEARCH §9). Note key-separation: per-device SE keys stay local; a syncable wrapping key rides iCloud Keychain.
+- [~] iCloud Keychain sync — PLAN Phase 8 (RESEARCH §9). **Mechanism implemented** (`SECRETS_ICLOUD=1`): `KeychainStore::synced()` records + `KeychainKekCustodian::synced()` KEK, both `kSecAttrSynchronizable` → key-separation handled (the wrapping KEK rides iCloud Keychain so any device decrypts). **Runtime profile-gated**: synchronizable items live in the data-protection keychain → need `keychain-access-groups` entitlement + provisioning profile (bare CLI → errSecMissingEntitlement -34018), same `.app` requirement as the SE custodian. Cross-device propagation also needs a 2nd device + iCloud Keychain on.
 - [ ] GPG / OpenPGP signing — PLAN Phase 9 (RESEARCH §6).
 - [ ] FSKit "magic file" spike — PLAN Phase 10 (RESEARCH §7).
 
