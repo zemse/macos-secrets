@@ -4,7 +4,9 @@
 use clap::{Parser, Subcommand};
 use secrets_proto::{Client, Request, Response, default_socket_path, parse_allow};
 use std::io::{Read, Write};
-use std::process::Command as ProcCommand;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command as ProcCommand, Stdio};
 
 #[derive(Parser)]
 #[command(name = "secrets", version, about = "Hardware-backed secrets manager")]
@@ -339,13 +341,85 @@ fn env_key(name: &str) -> String {
 
 fn client() -> Client {
     let path = default_socket_path();
-    Client::connect(&path).unwrap_or_else(|e| {
+    let client = match Client::connect(&path) {
+        Ok(c) => c,
+        Err(_) => {
+            // No daemon yet — lazily start our own, then retry once.
+            spawn_daemon(&path);
+            Client::connect(&path).unwrap_or_else(|e| {
+                eprintln!(
+                    "error: cannot reach secretsd at {} ({e}); auto-start failed",
+                    path.display()
+                );
+                std::process::exit(2);
+            })
+        }
+    };
+    verify_daemon(&client);
+    client
+}
+
+/// Mutual auth: refuse a daemon that isn't our genuine signed binary. Without
+/// this a same-user process could squat the socket and capture `set` values.
+fn verify_daemon(client: &Client) {
+    // Test/dev escape hatch — compiled effective only in debug builds (the check
+    // is unconditional in release, so a shipped binary always verifies).
+    if cfg!(debug_assertions) && std::env::var_os("SECRETS_INSECURE_SKIP_DAEMON_VERIFY").is_some() {
+        return;
+    }
+    let verifier = secrets_platform::default_caller_verifier().unwrap_or_else(|e| {
+        eprintln!("error: cannot build daemon verifier: {e}");
+        std::process::exit(3);
+    });
+    if let Err(e) = verifier.verify(client.as_fd()) {
+        eprintln!("error: refusing to trust the daemon at the socket: {e}");
         eprintln!(
-            "error: cannot reach secretsd at {} ({e}); is it running?",
-            path.display()
+            "hint: a process may be impersonating secretsd — remove the socket or kill the rogue process"
         );
-        std::process::exit(2);
-    })
+        std::process::exit(3);
+    }
+}
+
+/// Lazily start the sibling `secretsd` (co-located with this binary, never from
+/// `$PATH`), detached, trusting this client (+ the gui sibling). Polls for the
+/// socket. macOS needs no passphrase; on Linux a detached daemon can't prompt, so
+/// this only works there if `SECRETS_PASSPHRASE` is already set.
+fn spawn_daemon(sock: &Path) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(dir) = exe.parent() else { return };
+    let daemon = dir.join("secretsd");
+    if !daemon.exists() {
+        return;
+    }
+    let mut cmd = ProcCommand::new(&daemon);
+    cmd.env("SECRETS_TRUST_CODE_ID", trusted_paths(dir, &exe))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0); // detach so it outlives this CLI invocation
+    if cmd.spawn().is_err() {
+        return;
+    }
+    // Wait (up to ~3s) for the daemon to bind the socket.
+    for _ in 0..60 {
+        if Client::connect(sock).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Comma-separated trusted code ids for a daemon we spawn: this binary plus the
+/// co-located GUI, if present.
+fn trusted_paths(dir: &Path, exe: &Path) -> String {
+    let mut paths = vec![exe.to_string_lossy().into_owned()];
+    let gui = dir.join("secrets-gui");
+    if gui.exists() {
+        paths.push(gui.to_string_lossy().into_owned());
+    }
+    paths.join(",")
 }
 
 fn req(c: &mut Client, r: Request) -> Response {

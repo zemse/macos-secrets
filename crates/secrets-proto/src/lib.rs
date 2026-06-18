@@ -11,7 +11,10 @@ pub mod ssh;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     io::{self, Read, Write},
-    os::unix::net::UnixStream,
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::net::UnixStream,
+    },
     path::Path,
 };
 
@@ -163,5 +166,11 @@ impl Client {
     pub fn request(&mut self, req: &Request) -> io::Result<Response> {
         write_frame(&mut self.stream, req)?;
         read_frame(&mut self.stream)
+    }
+
+    /// The connected socket's fd — so the client can verify the *daemon's* peer
+    /// identity (mutual auth) with a platform `CallerVerifier` before trusting it.
+    pub fn as_fd(&self) -> BorrowedFd<'_> {
+        self.stream.as_fd()
     }
 }

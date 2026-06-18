@@ -52,6 +52,9 @@ fn spawn_daemon() -> PathBuf {
 fn secrets_cmd(sock: &PathBuf) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_secrets"));
     c.env("SECRETS_SOCK", sock);
+    // The in-process test daemon isn't code-signed, so skip the client→daemon
+    // mutual-auth check (debug-only escape hatch; no effect in release builds).
+    c.env("SECRETS_INSECURE_SKIP_DAEMON_VERIFY", "1");
     c
 }
 

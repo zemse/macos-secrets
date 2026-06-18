@@ -2,10 +2,12 @@
 
 Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is checked off in PLAN.md; this file holds **deferred / later-scope** items so they aren't lost.
 
-## Daemon trust hardening (security — high priority)
-- [ ] **Mutual authentication** — the client (CLI/GUI) must verify the *daemon's* code signature on connect, not just the daemon verifying clients. Without it a same-user process can squat the socket and `secrets set` leaks the value to an impostor. `CodeSignVerifier::verify(fd)` already does the check; call it client-side before sending. (BLOCKER for "secure" claim.)
-- [ ] **Tighten the code requirement** — `CodeSignVerifier::first_party()` pins only Team ID (`OU=F6243N2BNU`), so *any* PrivacyTech-signed binary authenticates. Add `identifier = "in.zemse.secrets"` (designated requirement) so only the genuine secrets binaries qualify and path-based trust stops being load-bearing.
-- [ ] **Auto-start LaunchAgent** — `install.sh --install-agent` to write a per-user LaunchAgent with `SECRETS_TRUST_CODE_ID` baked in, so the daemon comes up at login (today it's a manual `secretsd &`).
+## Daemon trust hardening (security)
+- [x] **Mutual authentication** — CLI + GUI verify the *daemon's* code signature on connect (`default_caller_verifier().verify(client.as_fd())`) before sending anything; refuse on mismatch. Defeats socket-squatting / `set`-exfiltration. Debug-only escape `SECRETS_INSECURE_SKIP_DAEMON_VERIFY` for tests (compiled-effective only in debug). Hardware-verified (impostor with wrong identifier refused).
+- [x] **Tightened code requirement** — `CodeSignVerifier::first_party()` now pins `OU=F6243N2BNU` **and** `identifier "in.zemse.secrets"`; install.sh signs with `-i in.zemse.secrets`. Verified: a same-team binary with a different identifier is rejected.
+- [x] **Auto-spawn** — CLI lazily starts the sibling `secretsd` (co-located, never `$PATH`) on connection failure, detached, trusting its own path + the gui sibling; polls for the socket. macOS works passphrase-free; Linux needs `SECRETS_PASSPHRASE` (detached daemon can't prompt).
+- [ ] **Auto-spawn in the GUI** — GUI verifies the daemon but doesn't auto-spawn yet (CLI does); add for first-launch UX.
+- [ ] **Auto-start LaunchAgent** — `install.sh --install-agent` for a login-time supervised daemon (alternative to lazy auto-spawn).
 
 ## Storage v2 / boot model (in progress)
 - [x] Per-file storage (`PerFileStore` encrypted, `PlaintextStore` plaintext) replacing the single JSON blob — O(1) get, cheap list.

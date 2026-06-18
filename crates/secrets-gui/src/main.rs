@@ -48,9 +48,15 @@ mod macos {
         }
     }
 
-    /// One blocking request/response to the daemon.
+    /// One blocking request/response to the daemon, after verifying it's our
+    /// genuine signed daemon (mutual auth — don't reveal/manage against an impostor).
     fn daemon(req: Request) -> Result<Response, String> {
         let mut c = Client::connect(default_socket_path()).map_err(|e| format!("connect: {e}"))?;
+        let verifier =
+            secrets_platform::default_caller_verifier().map_err(|e| format!("verifier: {e}"))?;
+        verifier
+            .verify(c.as_fd())
+            .map_err(|e| format!("untrusted daemon: {e}"))?;
         c.request(&req).map_err(|e| format!("ipc: {e}"))
     }
 

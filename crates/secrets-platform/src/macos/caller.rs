@@ -32,11 +32,15 @@ impl CodeSignVerifier {
         })
     }
 
-    /// Pin to a first-party binary signed by our Team ID.
+    /// Pin to a first-party binary: signed under our Team ID **and** carrying our
+    /// designated identifier. Used both ways — the daemon verifies clients and the
+    /// clients verify the daemon (mutual auth) — so only the genuine `secrets`
+    /// binaries qualify, not any binary the team ever signed.
     pub fn first_party() -> Result<Self> {
         Self::new(&format!(
-            "anchor apple generic and certificate leaf[subject.OU] = \"{}\"",
-            super::TEAM_ID
+            "anchor apple generic and certificate leaf[subject.OU] = \"{}\" and identifier \"{}\"",
+            super::TEAM_ID,
+            super::BUNDLE_ID
         ))
     }
 }

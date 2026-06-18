@@ -29,7 +29,10 @@ echo "==> installing to $PREFIX and signing"
 mkdir -p "$PREFIX"
 for b in "${BINS[@]}"; do
 	install -m 0755 "target/release/$b" "$PREFIX/$b"
-	codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$PREFIX/$b"
+	# `-i in.zemse.secrets`: all binaries share the designated identifier the
+	# caller requirement pins (see CodeSignVerifier::first_party).
+	codesign --force --identifier in.zemse.secrets --options runtime \
+		--timestamp --sign "$SIGN_ID" "$PREFIX/$b"
 	codesign --verify --strict "$PREFIX/$b"
 	team=$(codesign -dv "$PREFIX/$b" 2>&1 | sed -n 's/^TeamIdentifier=//p')
 	echo "    $PREFIX/$b  (TeamIdentifier=${team:-none})"
