@@ -2,7 +2,7 @@
 //! at `$SECRETS_SOCK` (see `secrets_proto::default_socket_path`).
 
 use clap::{Parser, Subcommand};
-use secrets_proto::{Client, Request, Response, default_socket_path};
+use secrets_proto::{ApprovalMode, Client, Request, Response, default_socket_path};
 use std::io::{Read, Write};
 use std::process::Command as ProcCommand;
 
@@ -20,7 +20,20 @@ enum Command {
     /// Read a secret to stdout (may prompt for approval).
     Get { name: String },
     /// Store a secret; the value is read from stdin.
-    Set { name: String },
+    Set {
+        name: String,
+        /// Allow setting: `ask` (prompt every time, default), `never` (always
+        /// allow — insecure), or a duration `30s`/`5m`/`1h` (prompt once, reuse
+        /// for that long).
+        #[arg(long, default_value = "ask")]
+        allow: String,
+    },
+    /// Change a secret's allow setting (ask / never / duration) without re-entering it.
+    Allow {
+        name: String,
+        /// `ask`, `never`, or a duration like `5m` / `1h`.
+        spec: String,
+    },
     /// List secret names.
     List,
     /// Delete a secret.
@@ -62,13 +75,30 @@ fn main() {
                 other => unexpected(other),
             }
         }
-        Command::Set { name } => {
+        Command::Set { name, allow } => {
+            let approval = parse_allow(&allow).unwrap_or_else(|e| fail(&e));
             let mut value = Vec::new();
             std::io::stdin()
                 .read_to_end(&mut value)
                 .expect("read stdin");
             let mut c = client();
-            match req(&mut c, Request::Set { name, value }) {
+            match req(
+                &mut c,
+                Request::Set {
+                    name,
+                    value,
+                    approval,
+                },
+            ) {
+                Response::Ok => {}
+                Response::Error(e) => fail(&e),
+                other => unexpected(other),
+            }
+        }
+        Command::Allow { name, spec } => {
+            let approval = parse_allow(&spec).unwrap_or_else(|e| fail(&e));
+            let mut c = client();
+            match req(&mut c, Request::SetApproval { name, approval }) {
                 Response::Ok => {}
                 Response::Error(e) => fail(&e),
                 other => unexpected(other),
@@ -170,6 +200,38 @@ fn run_with_secrets(cmd: Vec<String>) {
     std::process::exit(status.code().unwrap_or(1));
 }
 
+/// Parse an allow spec into an [`ApprovalMode`]: `ask` → prompt every time,
+/// `never` → never prompt (insecure), or a duration (`30s`/`5m`/`1h`/`4h`) →
+/// prompt once then reuse for that window.
+fn parse_allow(spec: &str) -> Result<ApprovalMode, String> {
+    match spec.trim() {
+        "ask" => Ok(ApprovalMode::Always),
+        "never" => Ok(ApprovalMode::Never),
+        other => Ok(ApprovalMode::Cached {
+            seconds: parse_duration_secs(other)?,
+        }),
+    }
+}
+
+/// Parse `30s` / `5m` / `1h` / `4h` / `2d` (bare number = seconds) into seconds.
+fn parse_duration_secs(s: &str) -> Result<u64, String> {
+    let s = s.trim();
+    let (num, mult) = match s.chars().last() {
+        Some('s') => (&s[..s.len() - 1], 1),
+        Some('m') => (&s[..s.len() - 1], 60),
+        Some('h') => (&s[..s.len() - 1], 3600),
+        Some('d') => (&s[..s.len() - 1], 86400),
+        _ => (s, 1),
+    };
+    let n: u64 = num.trim().parse().map_err(|_| {
+        format!("invalid allow '{s}': use `ask`, `never`, or a duration like 5m/1h")
+    })?;
+    if n == 0 {
+        return Err("allow duration must be > 0".into());
+    }
+    Ok(n * mult)
+}
+
 fn env_key(name: &str) -> String {
     name.chars()
         .map(|ch| {
@@ -208,4 +270,39 @@ fn fail(msg: &str) -> ! {
 fn unexpected(r: Response) -> ! {
     eprintln!("error: unexpected daemon response: {r:?}");
     std::process::exit(2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_allow_modes() {
+        assert!(matches!(parse_allow("ask"), Ok(ApprovalMode::Always)));
+        assert!(matches!(parse_allow("never"), Ok(ApprovalMode::Never)));
+        assert!(matches!(
+            parse_allow("5m"),
+            Ok(ApprovalMode::Cached { seconds: 300 })
+        ));
+        assert!(matches!(
+            parse_allow("1h"),
+            Ok(ApprovalMode::Cached { seconds: 3600 })
+        ));
+        assert!(matches!(
+            parse_allow("90s"),
+            Ok(ApprovalMode::Cached { seconds: 90 })
+        ));
+        assert!(matches!(
+            parse_allow("45"),
+            Ok(ApprovalMode::Cached { seconds: 45 })
+        ));
+        assert!(parse_allow("bogus").is_err());
+        assert!(parse_allow("0m").is_err());
+    }
+
+    #[test]
+    fn env_key_maps_namespaced_names() {
+        assert_eq!(env_key("db/url"), "DB_URL");
+        assert_eq!(env_key("github.token"), "GITHUB_TOKEN");
+    }
 }

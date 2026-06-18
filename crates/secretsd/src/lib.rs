@@ -6,7 +6,7 @@
 //! fakes (see `tests/socket.rs`); real per-connection peer verification is the
 //! platform piece (Phase 2 platform, `secrets-platform`).
 
-use secrets_core::{AccessEngine, ApprovalMode, CallerVerifier};
+use secrets_core::{AccessEngine, CallerVerifier};
 use secrets_proto::{PROTOCOL_VERSION, Request, Response, read_frame, write_frame};
 use std::{
     io,
@@ -78,11 +78,16 @@ impl Daemon {
                 Ok(v) => Response::Value(v.to_vec()),
                 Err(e) => Response::Error(e.to_string()),
             },
-            Request::Set { name, value } => {
-                match self
-                    .engine
-                    .set(&name, &value, ApprovalMode::default(), caller)
-                {
+            Request::Set {
+                name,
+                value,
+                approval,
+            } => match self.engine.set(&name, &value, approval, caller) {
+                Ok(()) => Response::Ok,
+                Err(e) => Response::Error(e.to_string()),
+            },
+            Request::SetApproval { name, approval } => {
+                match self.engine.set_approval(&name, approval, caller) {
                     Ok(()) => Response::Ok,
                     Err(e) => Response::Error(e.to_string()),
                 }

@@ -66,6 +66,7 @@ fn full_crud_over_socket() {
             .request(&Request::Set {
                 name: "db/url".into(),
                 value: b"postgres://secret".to_vec(),
+                approval: secrets_proto::ApprovalMode::Always,
             })
             .unwrap(),
         Response::Ok
@@ -142,7 +143,8 @@ fn untrusted_caller_cannot_manage() {
         client
             .request(&Request::Set {
                 name: "x".into(),
-                value: b"y".to_vec()
+                value: b"y".to_vec(),
+                approval: secrets_proto::ApprovalMode::Always,
             })
             .unwrap(),
         Response::Error(_)

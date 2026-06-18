@@ -121,6 +121,14 @@ impl Vault {
         Ok(self.store.get(&Self::id_for(name))?.approval_mode)
     }
 
+    /// Change `name`'s approval mode in place — re-reads the encrypted record,
+    /// updates the field, and re-persists. No decryption of the value.
+    pub fn set_approval_mode(&self, name: &str, mode: ApprovalMode) -> Result<()> {
+        let mut record = self.store.get(&Self::id_for(name))?;
+        record.approval_mode = mode;
+        self.store.put(&record)
+    }
+
     pub fn list(&self) -> Result<Vec<SecretName>> {
         self.store.list()
     }
@@ -140,6 +148,9 @@ impl SecretBackend for Vault {
     }
     fn approval_mode(&self, name: &str) -> Result<ApprovalMode> {
         Vault::approval_mode(self, name)
+    }
+    fn set_approval_mode(&self, name: &str, mode: ApprovalMode) -> Result<()> {
+        Vault::set_approval_mode(self, name, mode)
     }
     fn list(&self) -> Result<Vec<SecretName>> {
         Vault::list(self)

@@ -100,6 +100,20 @@ impl AccessEngine {
         Ok(())
     }
 
+    /// Change a secret's allow setting (approval mode). Management op — requires a
+    /// trusted caller. Does not decrypt the value.
+    pub fn set_approval(
+        &self,
+        name: &str,
+        mode: ApprovalMode,
+        caller: &CallerIdentity,
+    ) -> Result<()> {
+        self.require_trusted(caller, "set-approval", name)?;
+        self.backend.set_approval_mode(name, mode)?;
+        self.record("set-approval", name, caller, true);
+        Ok(())
+    }
+
     /// List secret names. Management op — requires a trusted caller.
     pub fn list(&self, caller: &CallerIdentity) -> Result<Vec<SecretName>> {
         self.require_trusted(caller, "list", "*")?;

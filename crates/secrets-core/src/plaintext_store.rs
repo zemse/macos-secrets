@@ -90,6 +90,15 @@ impl SecretBackend for PlaintextStore {
         }
     }
 
+    fn set_approval_mode(&self, name: &str, approval_mode: ApprovalMode) -> Result<()> {
+        if !self.value_path(name).exists() {
+            return Err(Error::NotFound(name.to_string()));
+        }
+        let meta = serde_json::to_vec(&Meta { approval_mode })
+            .map_err(|e| Error::Backend(e.to_string()))?;
+        fsutil::write_atomic(&self.meta_path(name), &meta)
+    }
+
     fn list(&self) -> Result<Vec<SecretName>> {
         let mut names = Vec::new();
         for entry in std::fs::read_dir(&self.dir).map_err(|e| Error::Backend(e.to_string()))? {

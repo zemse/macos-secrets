@@ -21,14 +21,30 @@ pub const PROTOCOL_VERSION: u32 = 0;
 /// Maximum accepted frame size (16 MiB) — guards against oversized/garbage length headers.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
 
+pub use secrets_core::ApprovalMode;
+
 /// A request from a client (CLI / TUI / GUI) to `secretsd`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Request {
     Status,
     List,
-    Get { name: String },
-    Set { name: String, value: Vec<u8> },
-    Delete { name: String },
+    Get {
+        name: String,
+    },
+    Set {
+        name: String,
+        value: Vec<u8>,
+        /// Allow setting for this secret (ask / never / cached-for-duration).
+        approval: ApprovalMode,
+    },
+    /// Change only the allow setting of an existing secret (no value change).
+    SetApproval {
+        name: String,
+        approval: ApprovalMode,
+    },
+    Delete {
+        name: String,
+    },
 }
 
 /// The daemon's reply.

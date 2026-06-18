@@ -22,6 +22,8 @@ pub trait SecretBackend: Send + Sync {
     fn set(&self, name: &str, value: &[u8], approval_mode: ApprovalMode) -> Result<()>;
     /// The approval mode recorded for `name`.
     fn approval_mode(&self, name: &str) -> Result<ApprovalMode>;
+    /// Change `name`'s approval mode without touching its value.
+    fn set_approval_mode(&self, name: &str, approval_mode: ApprovalMode) -> Result<()>;
     /// All stored secret names.
     fn list(&self) -> Result<Vec<SecretName>>;
     /// Remove `name`.
