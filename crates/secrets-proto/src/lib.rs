@@ -45,6 +45,21 @@ pub enum Request {
     Delete {
         name: String,
     },
+    /// List profile names.
+    ProfileList,
+    /// The secret names in a profile.
+    ProfileShow {
+        name: String,
+    },
+    /// Create or replace a profile with exactly `secrets`.
+    ProfileSet {
+        name: String,
+        secrets: Vec<String>,
+    },
+    /// Delete a profile.
+    ProfileDelete {
+        name: String,
+    },
 }
 
 /// The daemon's reply.

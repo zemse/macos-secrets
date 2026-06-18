@@ -175,9 +175,11 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let dir = data_dir();
     let engine = build_engine(&dir)?;
+    fs::create_dir_all(&dir)?; // ensure the dir exists for profiles.json
+    let profiles = secrets_core::Profiles::open(dir.join("profiles.json"))?;
     let verifier: Arc<dyn secrets_core::CallerVerifier> =
         Arc::from(secrets_platform::default_caller_verifier()?);
-    let daemon = Daemon::new(engine, verifier);
+    let daemon = Daemon::new(engine, verifier, profiles);
 
     let listener = UnixListener::bind(&sock)?;
     {

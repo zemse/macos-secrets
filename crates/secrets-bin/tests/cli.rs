@@ -40,6 +40,7 @@ fn spawn_daemon() -> PathBuf {
     let daemon = Arc::new(Daemon::new(
         engine,
         Arc::new(FakeCallerVerifier::new(caller("secrets", CODE))),
+        secrets_core::Profiles::open(sock.with_file_name("profiles.json")).unwrap(),
     ));
     let listener = UnixListener::bind(&sock).unwrap();
     thread::spawn(move || {
@@ -81,9 +82,48 @@ fn cli_set_get_list_run_roundtrip() {
     let out = secrets_cmd(&sock).arg("list").output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "db/url");
 
-    // run → secret injected as $DB_URL
+    // run -s → only the selected secret is injected as $DB_URL
+    let out = secrets_cmd(&sock)
+        .args([
+            "run",
+            "-s",
+            "db/url",
+            "--",
+            "sh",
+            "-c",
+            "printf %s \"$DB_URL\"",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"postgres://secret");
+
+    // run with no selection → nothing injected ($DB_URL empty)
     let out = secrets_cmd(&sock)
         .args(["run", "--", "sh", "-c", "printf %s \"$DB_URL\""])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"");
+
+    // profile create + run -p injects the profile's secrets
+    assert!(
+        secrets_cmd(&sock)
+            .args(["profile", "set", "backend", "db/url"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let out = secrets_cmd(&sock)
+        .args([
+            "run",
+            "-p",
+            "backend",
+            "--",
+            "sh",
+            "-c",
+            "printf %s \"$DB_URL\"",
+        ])
         .output()
         .unwrap();
     assert!(out.status.success());

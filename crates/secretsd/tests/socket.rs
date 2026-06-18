@@ -34,7 +34,11 @@ fn spawn_daemon() -> std::path::PathBuf {
         Box::new(SystemClock),
     );
     let verifier = Arc::new(FakeCallerVerifier::new(caller("secrets", CLI)));
-    let daemon = Arc::new(Daemon::new(engine, verifier));
+    let daemon = Arc::new(Daemon::new(
+        engine,
+        verifier,
+        secrets_core::Profiles::open(sock.with_file_name("profiles.json")).unwrap(),
+    ));
 
     let listener = UnixListener::bind(&sock).unwrap();
     thread::spawn(move || {
@@ -132,7 +136,11 @@ fn untrusted_caller_cannot_manage() {
         "stranger",
         "code:com.stranger",
     )));
-    let daemon = Arc::new(Daemon::new(engine, verifier));
+    let daemon = Arc::new(Daemon::new(
+        engine,
+        verifier,
+        secrets_core::Profiles::open(sock.with_file_name("profiles.json")).unwrap(),
+    ));
     let listener = UnixListener::bind(&sock).unwrap();
     thread::spawn(move || {
         let _ = daemon.serve(listener);

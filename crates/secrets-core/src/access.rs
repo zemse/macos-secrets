@@ -129,6 +129,12 @@ impl AccessEngine {
         Ok(())
     }
 
+    /// Whether `caller` is a trusted first-party identity (may manage secrets and
+    /// profiles). Exposed so the daemon can gate non-secret management ops.
+    pub fn is_trusted(&self, caller: &CallerIdentity) -> bool {
+        self.policy.is_trusted(caller)
+    }
+
     fn require_trusted(&self, caller: &CallerIdentity, op: &'static str, name: &str) -> Result<()> {
         if self.policy.is_trusted(caller) {
             Ok(())

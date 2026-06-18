@@ -38,8 +38,16 @@ enum Command {
     List,
     /// Delete a secret.
     Delete { name: String },
-    /// Run a command with all secrets injected as environment variables.
+    /// Run a command with the selected secrets injected as environment variables.
+    /// Only the secrets named with `-s` (and profiles with `-p`) are exposed; with
+    /// none selected, nothing is injected.
     Run {
+        /// Secret to inject (repeatable), e.g. `-s db/url -s stripe/key`.
+        #[arg(short = 's', long = "secret", value_name = "NAME")]
+        secret: Vec<String>,
+        /// Profile whose secrets to inject (repeatable).
+        #[arg(short = 'p', long = "profile", value_name = "PROFILE")]
+        profile: Vec<String>,
         #[arg(last = true, required = true)]
         cmd: Vec<String>,
     },
@@ -49,6 +57,27 @@ enum Command {
     GitSmudge,
     /// git clean filter: restore placeholders from values on commit (stdin→stdout).
     GitClean,
+    /// Manage profiles (named groups of secrets) for `run -p`.
+    Profile {
+        #[command(subcommand)]
+        action: ProfileAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProfileAction {
+    /// List profile names.
+    List,
+    /// Show the secret names in a profile.
+    Show { name: String },
+    /// Create or replace a profile with exactly these secrets.
+    Set { name: String, secrets: Vec<String> },
+    /// Add secrets to a profile (creating it if needed).
+    Add { name: String, secrets: Vec<String> },
+    /// Remove secrets from a profile.
+    Rm { name: String, secrets: Vec<String> },
+    /// Delete a profile.
+    Delete { name: String },
 }
 
 fn main() {
@@ -124,7 +153,12 @@ fn main() {
                 other => unexpected(other),
             }
         }
-        Command::Run { cmd } => run_with_secrets(cmd),
+        Command::Run {
+            secret,
+            profile,
+            cmd,
+        } => run_with_secrets(secret, profile, cmd),
+        Command::Profile { action } => run_profile(action),
         Command::Tui => {
             if let Err(e) = secrets_tui::run() {
                 fail(&e.to_string());
@@ -174,23 +208,42 @@ fn fetch_all() -> Vec<(String, String)> {
     out
 }
 
-/// `secrets run -- <cmd>`: inject every secret as an env var (name upper-cased,
-/// non-alphanumerics → `_`) into the child, then exec it.
-fn run_with_secrets(cmd: Vec<String>) {
+/// `secrets run -s <name> -p <profile> -- <cmd>`: inject **only** the selected
+/// secrets (named directly and via profiles) as env vars (name upper-cased,
+/// non-alphanumerics → `_`), then exec the command. With no selection, nothing is
+/// injected. Each fetched secret honors its allow mode (may prompt).
+fn run_with_secrets(secret: Vec<String>, profile: Vec<String>, cmd: Vec<String>) {
     let mut c = client();
-    let names = match req(&mut c, Request::List) {
-        Response::Names(n) => n,
-        Response::Error(e) => fail(&e),
-        other => unexpected(other),
-    };
+
+    // Resolve profiles to their secret names, then merge with the explicit list.
+    let mut names: Vec<String> = secret;
+    for p in &profile {
+        match req(&mut c, Request::ProfileShow { name: p.clone() }) {
+            Response::Names(secrets) => names.extend(secrets),
+            Response::Error(e) => fail(&format!("profile {p}: {e}")),
+            other => unexpected(other),
+        }
+    }
+    dedup_preserve_order(&mut names);
+
+    if names.is_empty() {
+        eprintln!("secrets run: no secrets selected (use -s <name> or -p <profile>)");
+    }
 
     let mut child = ProcCommand::new(&cmd[0]);
     child.args(&cmd[1..]);
-    for name in names {
-        if let Response::Value(v) = req(&mut c, Request::Get { name: name.clone() }) {
-            if let Ok(s) = String::from_utf8(v) {
-                child.env(env_key(&name), s);
-            }
+    for name in &names {
+        match req(&mut c, Request::Get { name: name.clone() }) {
+            Response::Value(v) => match String::from_utf8(v) {
+                Ok(s) => {
+                    child.env(env_key(name), s);
+                }
+                Err(_) => fail(&format!(
+                    "secret `{name}` is not valid UTF-8; cannot inject as env"
+                )),
+            },
+            Response::Error(e) => fail(&format!("{name}: {e}")),
+            other => unexpected(other),
         }
     }
     let status = child.status().unwrap_or_else(|e| {
@@ -198,6 +251,78 @@ fn run_with_secrets(cmd: Vec<String>) {
         std::process::exit(2);
     });
     std::process::exit(status.code().unwrap_or(1));
+}
+
+fn dedup_preserve_order(names: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|n| seen.insert(n.clone()));
+}
+
+/// `secrets profile ...` — manage named groups of secret names.
+fn run_profile(action: ProfileAction) {
+    let mut c = client();
+    match action {
+        ProfileAction::List => match req(&mut c, Request::ProfileList) {
+            Response::Names(names) => {
+                for n in names {
+                    println!("{n}");
+                }
+            }
+            Response::Error(e) => fail(&e),
+            other => unexpected(other),
+        },
+        ProfileAction::Show { name } => match req(&mut c, Request::ProfileShow { name }) {
+            Response::Names(secrets) => {
+                for s in secrets {
+                    println!("{s}");
+                }
+            }
+            Response::Error(e) => fail(&e),
+            other => unexpected(other),
+        },
+        ProfileAction::Set { name, secrets } => {
+            profile_set(&mut c, name, secrets);
+        }
+        ProfileAction::Add { name, secrets } => {
+            let mut current = profile_secrets(&mut c, &name).unwrap_or_default();
+            current.extend(secrets);
+            dedup_preserve_order(&mut current);
+            profile_set(&mut c, name, current);
+        }
+        ProfileAction::Rm { name, secrets } => {
+            let mut current =
+                profile_secrets(&mut c, &name).unwrap_or_else(|| fail("no such profile"));
+            current.retain(|s| !secrets.contains(s));
+            profile_set(&mut c, name, current);
+        }
+        ProfileAction::Delete { name } => match req(&mut c, Request::ProfileDelete { name }) {
+            Response::Ok => {}
+            Response::Error(e) => fail(&e),
+            other => unexpected(other),
+        },
+    }
+}
+
+/// Current secrets in a profile, or `None` if it doesn't exist.
+fn profile_secrets(c: &mut Client, name: &str) -> Option<Vec<String>> {
+    match req(
+        c,
+        Request::ProfileShow {
+            name: name.to_string(),
+        },
+    ) {
+        Response::Names(s) => Some(s),
+        Response::Error(_) => None,
+        other => unexpected(other),
+    }
+}
+
+fn profile_set(c: &mut Client, name: String, secrets: Vec<String>) {
+    match req(c, Request::ProfileSet { name, secrets }) {
+        Response::Ok => {}
+        Response::Error(e) => fail(&e),
+        other => unexpected(other),
+    }
 }
 
 /// Parse an allow spec into an [`ApprovalMode`]: `ask` → prompt every time,

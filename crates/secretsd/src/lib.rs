@@ -6,7 +6,7 @@
 //! fakes (see `tests/socket.rs`); real per-connection peer verification is the
 //! platform piece (Phase 2 platform, `secrets-platform`).
 
-use secrets_core::{AccessEngine, CallerVerifier};
+use secrets_core::{AccessEngine, CallerIdentity, CallerVerifier, Profiles};
 use secrets_proto::{PROTOCOL_VERSION, Request, Response, read_frame, write_frame};
 use std::{
     io,
@@ -14,17 +14,26 @@ use std::{
         fd::AsFd,
         unix::net::{UnixListener, UnixStream},
     },
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 pub struct Daemon {
     engine: AccessEngine,
     verifier: Arc<dyn CallerVerifier>,
+    profiles: Mutex<Profiles>,
 }
 
 impl Daemon {
-    pub fn new(engine: AccessEngine, verifier: Arc<dyn CallerVerifier>) -> Self {
-        Self { engine, verifier }
+    pub fn new(
+        engine: AccessEngine,
+        verifier: Arc<dyn CallerVerifier>,
+        profiles: Profiles,
+    ) -> Self {
+        Self {
+            engine,
+            verifier,
+            profiles: Mutex::new(profiles),
+        }
     }
 
     /// Accept connections forever, handling each sequentially. A per-connection
@@ -96,6 +105,43 @@ impl Daemon {
                 Ok(()) => Response::Ok,
                 Err(e) => Response::Error(e.to_string()),
             },
+            Request::ProfileList => {
+                self.with_trusted(caller, |p| Response::Names(p.lock().unwrap().list()))
+            }
+            Request::ProfileShow { name } => {
+                self.with_trusted(caller, |p| match p.lock().unwrap().get(&name) {
+                    Some(secrets) => Response::Names(secrets),
+                    None => Response::Error(format!("no such profile `{name}`")),
+                })
+            }
+            Request::ProfileSet { name, secrets } => {
+                self.with_trusted(caller, |p| match p.lock().unwrap().set(name, secrets) {
+                    Ok(()) => Response::Ok,
+                    Err(e) => Response::Error(e.to_string()),
+                })
+            }
+            Request::ProfileDelete { name } => {
+                self.with_trusted(caller, |p| match p.lock().unwrap().delete(&name) {
+                    Ok(()) => Response::Ok,
+                    Err(e) => Response::Error(e.to_string()),
+                })
+            }
+        }
+    }
+
+    /// Run a profile op only for a trusted caller (profiles are management state).
+    fn with_trusted(
+        &self,
+        caller: &CallerIdentity,
+        f: impl FnOnce(&Mutex<Profiles>) -> Response,
+    ) -> Response {
+        if self.engine.is_trusted(caller) {
+            f(&self.profiles)
+        } else {
+            Response::Error(format!(
+                "{} is not a trusted caller for profile management",
+                caller.display_name
+            ))
         }
     }
 }
