@@ -2,6 +2,11 @@
 
 Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is checked off in PLAN.md; this file holds **deferred / later-scope** items so they aren't lost.
 
+## Daemon trust hardening (security — high priority)
+- [ ] **Mutual authentication** — the client (CLI/GUI) must verify the *daemon's* code signature on connect, not just the daemon verifying clients. Without it a same-user process can squat the socket and `secrets set` leaks the value to an impostor. `CodeSignVerifier::verify(fd)` already does the check; call it client-side before sending. (BLOCKER for "secure" claim.)
+- [ ] **Tighten the code requirement** — `CodeSignVerifier::first_party()` pins only Team ID (`OU=F6243N2BNU`), so *any* PrivacyTech-signed binary authenticates. Add `identifier = "in.zemse.secrets"` (designated requirement) so only the genuine secrets binaries qualify and path-based trust stops being load-bearing.
+- [ ] **Auto-start LaunchAgent** — `install.sh --install-agent` to write a per-user LaunchAgent with `SECRETS_TRUST_CODE_ID` baked in, so the daemon comes up at login (today it's a manual `secretsd &`).
+
 ## Storage v2 / boot model (in progress)
 - [x] Per-file storage (`PerFileStore` encrypted, `PlaintextStore` plaintext) replacing the single JSON blob — O(1) get, cheap list.
 - [x] Platform-split daemon boot: macOS plaintext store + no passphrase; Linux encrypted store + passphrase (env or TTY prompt).
