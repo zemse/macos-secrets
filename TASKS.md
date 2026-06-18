@@ -11,6 +11,12 @@ Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is check
 - [ ] Migration from the legacy single `store.json` to per-file (one-time import on first boot).
 - [ ] Lock down the data dir on macOS beyond `0700` if a stronger guarantee is needed (the plaintext model is readable by same-user processes — RESEARCH §3 caveat).
 
+## Secret selection / profiles / allow modes (done)
+- [x] **Allow modes settable** — `secrets set --allow ask|never|<dur>` + `secrets allow <name> <spec>`; GUI dropdown (1m/5m/30m/1hr/4hr/8hr/custom). `ask`=prompt always, `never`=insecure, `<dur>`=prompt once then reuse (engine cache). Hardware-verified.
+- [x] **Explicit `run` selection** — `secrets run -s <name> -p <profile> -- cmd`; no selection injects nothing.
+- [x] **Profiles** — daemon-side `profiles.json`; `secrets profile list|show|set|add|rm|delete`; `run -p` expands them.
+- [ ] **GUI profile management** — the GUI has the allow dropdown but not full profile create/edit UI (CLI covers it). Add a profile panel if wanted.
+
 ## Deferred backends (later)
 v1 custodians: Secure Enclave (🍎), YubiKey (🌐), passphrase (🌐) — PLAN Phase 1. These are additional `KeyCustodian` / `SecretStore` impls to add once the abstraction is proven (RESEARCH §4.1, §4.2):
 - [ ] **AWS KMS custodian** (🌐) — remote `wrap`/`unwrap` (and sign) via KMS; IAM-gated; requires network. The designated cross-platform/cloud custodian (also fills out the Linux story).
