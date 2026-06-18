@@ -16,6 +16,25 @@ cargo check --target x86_64-unknown-linux-gnu --workspace   # cross-check Linux 
 Hardware tests (Secure Enclave / Touch ID / Keychain) are `#[ignore]`:
 `cargo test -- --ignored` — only meaningful on a real Mac with the entitlements.
 
+## Installing into PATH (signed)
+
+```sh
+./packaging/macos/install.sh          # builds release, installs to ~/.local/bin, signs in place
+# PREFIX=/usr/local/bin SIGN_ID="Developer ID Application: …" ./packaging/macos/install.sh
+```
+
+Signs **after** copying (signature is path-independent but must not be modified
+afterwards) with team `F6243N2BNU`, **no entitlements** (the default keychain-KEK
+custodian needs none; SE/iCloud modes need a provisioned .app). The daemon trusts
+callers by installed path, so start it with:
+
+```sh
+export SECRETS_TRUST_CODE_ID="$HOME/.local/bin/secrets,$HOME/.local/bin/secrets-gui"
+secretsd &
+```
+
+Re-run `install.sh` after any code change — rebuilding invalidates the signature.
+
 ## Running it on macOS (signed)
 
 macOS caller verification pins callers to a code-signing requirement
