@@ -4,8 +4,9 @@
 //!   cargo test -p secrets-platform -- --ignored
 #![cfg(target_os = "macos")]
 
-use secrets_core::{ApprovalProvider, KeyCustodian};
-use secrets_platform::macos::{BiometricApproval, SecureEnclaveCustodian};
+use secrets_core::{ApprovalProvider, KeyCustodian, OsRng};
+use secrets_platform::macos::{BiometricApproval, KeychainKekCustodian, SecureEnclaveCustodian};
+use std::sync::Arc;
 
 #[test]
 #[ignore = "requires Secure Enclave hardware + user presence"]
@@ -16,6 +17,18 @@ fn se_wrap_unwrap_roundtrip() {
     let unwrapped = custodian
         .unwrap(&wrapped)
         .expect("unwrap (prompts for presence)");
+    assert_eq!(&unwrapped[..], &dek);
+}
+
+#[test]
+#[ignore = "mutates the login keychain (creates a KEK item)"]
+fn keychain_kek_wrap_unwrap_roundtrip() {
+    let custodian = KeychainKekCustodian::new(Arc::new(OsRng));
+    let dek = [7u8; 32];
+    let wrapped = custodian.wrap(&dek).expect("wrap under keychain KEK");
+    let unwrapped = custodian
+        .unwrap(&wrapped)
+        .expect("unwrap with keychain KEK");
     assert_eq!(&unwrapped[..], &dek);
 }
 

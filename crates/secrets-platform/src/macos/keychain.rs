@@ -7,12 +7,17 @@
 //! ACL'd item whose payload is itself DEK-encrypted.
 
 use secrets_core::{
-    Error, Platform, Result, SecretId, SecretName, SecretRecord, SecretStore, StoreCapabilities,
+    CustodianCapabilities, Error, KeyCustodian, Platform, Result, SecretId, SecretName,
+    SecretRecord, SecretStore, StoreCapabilities,
+    crypto::{self, KEY_LEN},
+    rng::{Rng, RngExt},
 };
 use security_framework::{
     item::{ItemClass, ItemSearchOptions, Limit},
     passwords::{delete_generic_password, get_generic_password, set_generic_password},
 };
+use std::sync::Arc;
+use zeroize::Zeroizing;
 
 pub const STORE_ID: &str = "keychain";
 const SERVICE: &str = "in.zemse.secrets";
@@ -75,5 +80,75 @@ impl SecretStore for KeychainStore {
             }
         }
         Ok(names)
+    }
+}
+
+pub const KEK_CUSTODIAN_ID: &str = "keychain-kek";
+const KEK_ACCOUNT: &str = "wrapping-kek";
+
+/// A [`KeyCustodian`] whose KEK is a random key kept as a login-keychain generic
+/// password (encrypted at rest by the keychain; on Apple silicon its class keys
+/// are SE-protected). It wraps each DEK with AES-256-GCM under that KEK.
+///
+/// Unlike [`super::SecureEnclaveCustodian`] this needs **no provisioning
+/// profile** — the legacy generic-password APIs don't require the
+/// `keychain-access-groups` entitlement — so it runs on a plain code-signed CLI.
+/// The trade-off: the KEK is *extractable* by this app from the unlocked
+/// keychain (`hardware_bound: false`), whereas an SE key never leaves the chip.
+/// Per-access presence is still enforced one layer up by the daemon's approval
+/// provider (LAContext), so values are not readable without Touch ID.
+pub struct KeychainKekCustodian {
+    account: String,
+    rng: Arc<dyn Rng>,
+}
+
+impl KeychainKekCustodian {
+    pub fn new(rng: Arc<dyn Rng>) -> Self {
+        Self {
+            account: KEK_ACCOUNT.to_string(),
+            rng,
+        }
+    }
+
+    /// Load the KEK from the keychain, creating + storing a fresh random one on
+    /// first use.
+    fn kek(&self) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+        match get_generic_password(SERVICE, &self.account) {
+            Ok(bytes) => {
+                let arr: [u8; KEY_LEN] = bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| Error::Backend("keychain KEK has unexpected length".into()))?;
+                Ok(Zeroizing::new(arr))
+            }
+            Err(_) => {
+                let kek: [u8; KEY_LEN] = self.rng.gen_array();
+                set_generic_password(SERVICE, &self.account, &kek)
+                    .map_err(|e| Error::Backend(format!("store keychain KEK: {e}")))?;
+                Ok(Zeroizing::new(kek))
+            }
+        }
+    }
+}
+
+impl KeyCustodian for KeychainKekCustodian {
+    fn capabilities(&self) -> CustodianCapabilities {
+        CustodianCapabilities {
+            id: KEK_CUSTODIAN_ID,
+            hardware_bound: false,
+            per_access_presence: false,
+            needs_device_present: false,
+            platforms: &[Platform::MacOS],
+        }
+    }
+
+    fn wrap(&self, dek: &[u8]) -> Result<Vec<u8>> {
+        let kek = self.kek()?;
+        crypto::seal(&kek, dek, self.rng.as_ref())
+    }
+
+    fn unwrap(&self, wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        let kek = self.kek()?;
+        crypto::open(&kek, wrapped)
     }
 }

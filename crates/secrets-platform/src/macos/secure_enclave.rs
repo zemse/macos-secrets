@@ -25,12 +25,30 @@ const ECIES: Algorithm = Algorithm::ECIESEncryptionCofactorVariableIVX963SHA256A
 /// A Secure-Enclave-backed custodian identified by a keychain label.
 pub struct SecureEnclaveCustodian {
     label: String,
+    /// Whether the SE key's `SecAccessControl` itself requires user presence at
+    /// every unwrap. When `false`, the key is still hardware-bound and ACL'd to
+    /// this app, but presence is enforced one layer up by the daemon's approval
+    /// provider (LAContext) — giving a single, custom-message prompt instead of
+    /// two stacked Touch ID dialogs.
+    require_presence: bool,
 }
 
 impl SecureEnclaveCustodian {
+    /// Presence-gated key: every `unwrap` triggers the SE's own Touch ID gate.
+    /// Use for standalone custodian use (no surrounding approval engine).
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
+            require_presence: true,
+        }
+    }
+
+    /// Key without a crypto-layer presence gate — the surrounding approval
+    /// provider enforces presence. Use inside the daemon to avoid a double prompt.
+    pub fn without_presence_gate(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            require_presence: false,
         }
     }
 
@@ -51,9 +69,13 @@ impl SecureEnclaveCustodian {
 
     /// Generate a new SE key, persisted in the data-protection keychain.
     fn create_key(&self) -> Result<SecKey> {
+        let mut flags = FLAG_PRIVATE_KEY_USAGE;
+        if self.require_presence {
+            flags |= FLAG_USER_PRESENCE;
+        }
         let access = SecAccessControl::create_with_protection(
             Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly),
-            FLAG_PRIVATE_KEY_USAGE | FLAG_USER_PRESENCE,
+            flags,
         )
         .map_err(|e| Error::Backend(format!("SecAccessControl: {e}")))?;
 
@@ -61,6 +83,12 @@ impl SecureEnclaveCustodian {
         opts.set_key_type(KeyType::ec_sec_prime_random())
             .set_size_in_bits(256)
             .set_token(Token::SecureEnclave)
+            // SE keys must persist in the DataProtectionKeychain, which requires a
+            // `keychain-access-groups` entitlement + provisioning profile. A bare
+            // signed CLI can't carry that (SIGKILL); the daemon must ship as a
+            // provisioned .app bundle for SE persistence to succeed. (The login
+            // keychain also rejects SE-key persistence with errSecMissingEntitlement
+            // -34018.) A keychain-resident KEK is the profile-free fallback.
             .set_location(Location::DataProtectionKeychain)
             .set_label(self.label.clone())
             .set_access_control(access);

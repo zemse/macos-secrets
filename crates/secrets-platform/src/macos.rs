@@ -16,7 +16,7 @@ pub mod secure_enclave;
 
 pub use approval::BiometricApproval;
 pub use caller::CodeSignVerifier;
-pub use keychain::KeychainStore;
+pub use keychain::{KeychainKekCustodian, KeychainStore};
 pub use secure_enclave::SecureEnclaveCustodian;
 
 /// The PRIVACYTECH SOFTWARE Apple Developer Team ID (Phase 0 decision).

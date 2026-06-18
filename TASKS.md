@@ -5,8 +5,9 @@ Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is check
 ## Storage v2 / boot model (in progress)
 - [x] Per-file storage (`PerFileStore` encrypted, `PlaintextStore` plaintext) replacing the single JSON blob — O(1) get, cheap list.
 - [x] Platform-split daemon boot: macOS plaintext store + no passphrase; Linux encrypted store + passphrase (env or TTY prompt).
+- [x] **Encryption at rest on macOS** via `KeychainKekCustodian` (DEK wrapped under a login-keychain KEK; no provisioning profile needed). Now the macOS default; `SECRETS_PLAINTEXT=1` opts out, `SECRETS_SE=1` selects the SE custodian. Hardware-verified (set/get + Touch ID).
 - [ ] **No-echo passphrase prompt** on Linux — `read_passphrase()` currently echoes; switch to rpassword/termios (needs a new dep — ask first).
-- [ ] **Secure Enclave as macOS primary custodian** — make at-rest encrypted on macOS too (DEK wrapped by SE, no passphrase), so plaintext-files is opt-in rather than the default. Supersedes the current plaintext default if the stronger model is wanted.
+- [ ] **Secure Enclave as macOS primary (hardware-bound)** — code is ready (`SECRETS_SE=1`) but SE key *persistence* needs `keychain-access-groups` + a provisioning profile (bare CLI → errSecMissingEntitlement/-34018/SIGKILL). Requires shipping `secretsd` as a provisioned `.app`: create App ID `in.zemse.secrets` + Keychain Sharing + profile on the PrivacyTech portal, embed `embedded.provisionprofile`, sign with the entitlement. Upgrade over the KEK custodian (non-exportable keys).
 - [ ] Migration from the legacy single `store.json` to per-file (one-time import on first boot).
 - [ ] Lock down the data dir on macOS beyond `0700` if a stronger guarantee is needed (the plaintext model is readable by same-user processes — RESEARCH §3 caveat).
 

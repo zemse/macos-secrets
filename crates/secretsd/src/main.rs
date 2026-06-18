@@ -72,17 +72,41 @@ fn build_policy() -> Policy {
     policy
 }
 
-/// macOS: plaintext per-file store, no passphrase.
+/// macOS: encrypted per-file store. The DEK is wrapped by a keychain-resident KEK
+/// ([`KeychainKekCustodian`]) — encryption at rest with no provisioning profile.
+/// Each `get` is gated by the LAContext approval prompt. Toggles:
+/// - `SECRETS_PLAINTEXT=1` — fall back to the unencrypted [`PlaintextStore`].
+/// - `SECRETS_SE=1` — use the Secure Enclave custodian instead (hardware-bound
+///   keys; requires the daemon to ship as a provisioned `.app`, else key
+///   persistence fails with errSecMissingEntitlement).
 #[cfg(target_os = "macos")]
 fn build_engine(dir: &Path) -> Result<AccessEngine, Box<dyn Error>> {
-    use secrets_core::PlaintextStore;
-    let backend = PlaintextStore::open(dir)?;
-    Ok(AccessEngine::new(
-        backend,
-        secrets_platform::default_approval(),
-        build_policy(),
-        Box::new(SystemClock),
-    ))
+    use secrets_core::{KeyCustodian, OsRng, PerFileStore, PlaintextStore, Vault};
+    use secrets_platform::macos::{KeychainKekCustodian, SecureEnclaveCustodian};
+
+    let approval = secrets_platform::default_approval();
+    let clock = Box::new(SystemClock);
+
+    if std::env::var_os("SECRETS_PLAINTEXT").is_some() {
+        eprintln!("secretsd: SECRETS_PLAINTEXT set — storing values UNENCRYPTED (dir perms only)");
+        return Ok(AccessEngine::new(
+            PlaintextStore::open(dir)?,
+            approval,
+            build_policy(),
+            clock,
+        ));
+    }
+
+    let rng = Arc::new(OsRng);
+    let custodian: Box<dyn KeyCustodian> = if std::env::var_os("SECRETS_SE").is_some() {
+        Box::new(SecureEnclaveCustodian::without_presence_gate(
+            "in.zemse.secrets.dek",
+        ))
+    } else {
+        Box::new(KeychainKekCustodian::new(rng.clone()))
+    };
+    let vault = Vault::new(Box::new(PerFileStore::open(dir)?), vec![custodian], rng)?;
+    Ok(AccessEngine::new(vault, approval, build_policy(), clock))
 }
 
 /// Linux: encrypted per-file store under a passphrase-derived KEK.
