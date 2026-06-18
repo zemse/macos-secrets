@@ -170,9 +170,12 @@ impl AccessEngine {
     }
 }
 
+/// Presence-prompt reason. On macOS this is shown after an OS-supplied
+/// "<app> is trying to " prefix, so it must read as a verb phrase completing
+/// that sentence (it reads fine standalone on a TTY prompt too).
 fn reason(caller: &CallerIdentity, secret: &str) -> String {
     format!(
-        "\"{}\" wants to use secret \"{secret}\"",
+        "use secret \"{secret}\" on behalf of \"{}\"",
         caller.display_name
     )
 }

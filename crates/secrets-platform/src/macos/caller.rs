@@ -82,12 +82,16 @@ impl CallerVerifier for CodeSignVerifier {
         code.check_validity(Flags::NONE, &requirement)
             .map_err(|e| Error::CallerRejected(format!("caller failed code requirement: {e}")))?;
 
-        // Use the on-disk path as the stable code id + display name. (Extracting
-        // Team ID + bundle id needs SecCodeCopySigningInformation; deferred.)
+        // Use the on-disk path as the stable code id + display name. `path()`
+        // yields a CFURL (`file://…`); convert to a plain filesystem path so the
+        // code id matches what operators put in `SECRETS_TRUST_CODE_ID` and stays
+        // consistent with Linux's `/proc/<pid>/exe`. (Extracting Team ID + bundle
+        // id needs SecCodeCopySigningInformation; deferred.)
         let path = code
             .path(Flags::NONE)
             .ok()
-            .and_then(|u| u.get_string().to_string().into())
+            .and_then(|u| u.to_path())
+            .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| "unknown".to_string());
         let display = path.rsplit('/').next().unwrap_or(&path).to_string();
         Ok(CallerIdentity::new(display, Some(path)))
