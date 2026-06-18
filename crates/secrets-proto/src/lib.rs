@@ -23,6 +23,38 @@ pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
 
 pub use secrets_core::ApprovalMode;
 
+/// Parse an allow spec into an [`ApprovalMode`]: `ask` → prompt every time,
+/// `never` → never prompt (insecure), or a duration (`30s`/`5m`/`1h`/`4h`) →
+/// prompt once then reuse for that window. Shared by the CLI and GUI.
+pub fn parse_allow(spec: &str) -> Result<ApprovalMode, String> {
+    match spec.trim() {
+        "ask" => Ok(ApprovalMode::Always),
+        "never" => Ok(ApprovalMode::Never),
+        other => Ok(ApprovalMode::Cached {
+            seconds: parse_duration_secs(other)?,
+        }),
+    }
+}
+
+/// Parse `30s` / `5m` / `1h` / `4h` / `2d` (bare number = seconds) into seconds.
+pub fn parse_duration_secs(s: &str) -> Result<u64, String> {
+    let s = s.trim();
+    let (num, mult) = match s.chars().last() {
+        Some('s') => (&s[..s.len() - 1], 1),
+        Some('m') => (&s[..s.len() - 1], 60),
+        Some('h') => (&s[..s.len() - 1], 3600),
+        Some('d') => (&s[..s.len() - 1], 86400),
+        _ => (s, 1),
+    };
+    let n: u64 = num.trim().parse().map_err(|_| {
+        format!("invalid allow '{s}': use `ask`, `never`, or a duration like 5m/1h")
+    })?;
+    if n == 0 {
+        return Err("allow duration must be > 0".into());
+    }
+    Ok(n * mult)
+}
+
 /// A request from a client (CLI / TUI / GUI) to `secretsd`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Request {

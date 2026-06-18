@@ -2,7 +2,7 @@
 //! at `$SECRETS_SOCK` (see `secrets_proto::default_socket_path`).
 
 use clap::{Parser, Subcommand};
-use secrets_proto::{ApprovalMode, Client, Request, Response, default_socket_path};
+use secrets_proto::{Client, Request, Response, default_socket_path, parse_allow};
 use std::io::{Read, Write};
 use std::process::Command as ProcCommand;
 
@@ -325,38 +325,6 @@ fn profile_set(c: &mut Client, name: String, secrets: Vec<String>) {
     }
 }
 
-/// Parse an allow spec into an [`ApprovalMode`]: `ask` → prompt every time,
-/// `never` → never prompt (insecure), or a duration (`30s`/`5m`/`1h`/`4h`) →
-/// prompt once then reuse for that window.
-fn parse_allow(spec: &str) -> Result<ApprovalMode, String> {
-    match spec.trim() {
-        "ask" => Ok(ApprovalMode::Always),
-        "never" => Ok(ApprovalMode::Never),
-        other => Ok(ApprovalMode::Cached {
-            seconds: parse_duration_secs(other)?,
-        }),
-    }
-}
-
-/// Parse `30s` / `5m` / `1h` / `4h` / `2d` (bare number = seconds) into seconds.
-fn parse_duration_secs(s: &str) -> Result<u64, String> {
-    let s = s.trim();
-    let (num, mult) = match s.chars().last() {
-        Some('s') => (&s[..s.len() - 1], 1),
-        Some('m') => (&s[..s.len() - 1], 60),
-        Some('h') => (&s[..s.len() - 1], 3600),
-        Some('d') => (&s[..s.len() - 1], 86400),
-        _ => (s, 1),
-    };
-    let n: u64 = num.trim().parse().map_err(|_| {
-        format!("invalid allow '{s}': use `ask`, `never`, or a duration like 5m/1h")
-    })?;
-    if n == 0 {
-        return Err("allow duration must be > 0".into());
-    }
-    Ok(n * mult)
-}
-
 fn env_key(name: &str) -> String {
     name.chars()
         .map(|ch| {
@@ -400,6 +368,7 @@ fn unexpected(r: Response) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use secrets_proto::ApprovalMode;
 
     #[test]
     fn parse_allow_modes() {

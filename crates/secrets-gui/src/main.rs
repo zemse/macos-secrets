@@ -30,7 +30,23 @@ mod macos {
         NSWindowStyleMask,
     };
     use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
-    use secrets_proto::{Client, Request, Response, default_socket_path};
+    use secrets_proto::{Client, Request, Response, default_socket_path, parse_allow};
+
+    /// Allow-mode choices shown in the GUI dropdown (last is `custom`).
+    const ALLOW_CHOICES: &[&str] = &[
+        "ask", "never", "1m", "5m", "30m", "1hr", "4hr", "8hr", "custom",
+    ];
+
+    /// Map a dropdown choice (+ the custom field) to a `parse_allow` spec string.
+    fn allow_spec(choice: &str, custom: &str) -> String {
+        match choice {
+            "1hr" => "1h".into(),
+            "4hr" => "4h".into(),
+            "8hr" => "8h".into(),
+            "custom" => custom.trim().to_string(),
+            other => other.to_string(), // ask / never / 1m / 5m / 30m
+        }
+    }
 
     /// One blocking request/response to the daemon.
     fn daemon(req: Request) -> Result<Response, String> {
@@ -42,6 +58,8 @@ mod macos {
         popup: Retained<NSPopUpButton>,
         value: Retained<NSTextField>,
         status: Retained<NSTextField>,
+        allow: Retained<NSPopUpButton>,
+        custom: Retained<NSTextField>,
     }
 
     define_class!(
@@ -65,6 +83,11 @@ mod macos {
             #[unsafe(method(copyValue:))]
             fn copy_value(&self, _sender: Option<&AnyObject>) {
                 self.do_copy();
+            }
+
+            #[unsafe(method(applyAllow:))]
+            fn apply_allow(&self, _sender: Option<&AnyObject>) {
+                self.do_apply_allow();
             }
         }
     );
@@ -118,6 +141,38 @@ mod macos {
             self.set_status("copied to clipboard");
         }
 
+        /// Apply the chosen allow mode to the selected secret (no value change).
+        fn do_apply_allow(&self) {
+            let iv = self.ivars();
+            let Some(name) = iv.popup.titleOfSelectedItem() else {
+                self.set_status("no secret selected");
+                return;
+            };
+            let choice = iv
+                .allow
+                .titleOfSelectedItem()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "ask".into());
+            let custom = iv.custom.stringValue().to_string();
+            let spec = allow_spec(&choice, &custom);
+            let approval = match parse_allow(&spec) {
+                Ok(a) => a,
+                Err(e) => {
+                    self.set_status(&e);
+                    return;
+                }
+            };
+            match daemon(Request::SetApproval {
+                name: name.to_string(),
+                approval,
+            }) {
+                Ok(Response::Ok) => self.set_status(&format!("allow set: {} → {spec}", name)),
+                Ok(Response::Error(e)) => self.set_status(&format!("error: {e}")),
+                Ok(_) => self.set_status("unexpected daemon reply"),
+                Err(e) => self.set_status(&e),
+            }
+        }
+
         fn set_status(&self, msg: &str) {
             self.ivars().status.setStringValue(&NSString::from_str(msg));
         }
@@ -154,17 +209,43 @@ mod macos {
         value.setBezeled(true);
         value.setDrawsBackground(true);
 
+        // Allow-mode row: label + dropdown (+ custom duration field).
+        let allow_label = make_label(mtm, "allow:", rect(20.0, 102.0, 50.0, 20.0), 12.0);
+        let allow = NSPopUpButton::initWithFrame_pullsDown(
+            NSPopUpButton::alloc(mtm),
+            rect(70.0, 100.0, 110.0, 28.0),
+            false,
+        );
+        for choice in ALLOW_CHOICES {
+            allow.addItemWithTitle(&NSString::from_str(choice));
+        }
+        let custom = NSTextField::new(mtm);
+        custom.setFrame(rect(190.0, 100.0, 90.0, 24.0));
+        custom.setPlaceholderString(Some(&NSString::from_str("e.g. 90m")));
+
         // Build the controller (owns refs it must mutate), then wire the buttons.
         let controller = {
             let this = Controller::alloc(mtm).set_ivars(Ivars {
                 popup: popup.clone(),
                 value: value.clone(),
                 status: status.clone(),
+                allow: allow.clone(),
+                custom: custom.clone(),
             });
             let c: Retained<Controller> = unsafe { msg_send![super(this), init] };
             c
         };
         let target: &AnyObject = &controller;
+
+        let apply = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str("Set allow"),
+                Some(target),
+                Some(sel!(applyAllow:)),
+                mtm,
+            )
+        };
+        apply.setFrame(rect(290.0, 98.0, 110.0, 32.0));
 
         let reveal = unsafe {
             NSButton::buttonWithTitle_target_action(
@@ -219,6 +300,10 @@ mod macos {
         effect.addSubview(&reveal);
         effect.addSubview(&copy);
         effect.addSubview(&refresh);
+        effect.addSubview(&allow_label);
+        effect.addSubview(&allow);
+        effect.addSubview(&custom);
+        effect.addSubview(&apply);
         window.center();
         window.makeKeyAndOrderFront(None);
 
