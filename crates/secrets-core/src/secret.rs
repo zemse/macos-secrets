@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct SecretId(pub String);
 
 /// A human-facing, possibly namespaced name, e.g. `prod/db/password`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SecretName(pub String);
 
 /// How aggressively a fresh user-presence approval is required to *use* a secret,
