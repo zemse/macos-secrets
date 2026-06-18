@@ -2,6 +2,13 @@
 
 Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is checked off in PLAN.md; this file holds **deferred / later-scope** items so they aren't lost.
 
+## Shipping / distribution (see SHIPPING.md)
+- [x] **Release pipeline** — `packaging/macos/release.sh` (build → Developer-ID sign → notarize → universal2 package → sha256), binary Homebrew formula (`packaging/homebrew/secrets.rb`, was build-from-source which would ship *unsigned* → rejected), tag-triggered `.github/workflows/release.yml`, `SHIPPING.md` runbook. Channels: GitHub Release (source of truth) + Homebrew tap.
+- [ ] **BLOCKER: PrivacyTech Developer ID cert** — only a *personal-team* (`Q85C5Q4JLB`) Developer ID and a *PrivacyTech Apple-Development* cert exist; neither can ship (the caller requirement pins `OU=F6243N2BNU`). Create a **Developer ID Application** cert under the PrivacyTech (`F6243N2BNU`) account — needs an **Organization** membership + Admin/Account-Holder. Then `xcrun notarytool store-credentials`. (SHIPPING.md §1–2.) If PrivacyTech is an Individual account, Developer ID is unavailable — decide: upgrade vs ship under personal team (re-pin `TEAM_ID`).
+- [ ] **Create the tap repo** — `zemse/homebrew-tap` with `Formula/secrets.rb`; first publish bumps version/url/sha256.
+- [ ] **GUI Secrets.app + DMG** — bundle `secrets-gui` (+ embedded `secretsd` LaunchAgent via SMAppService) as a notarized, *stapled* `.app` in a DMG (the CLI tarball can't be stapled; a .app can). Ties into the SE/iCloud provisioned-`.app` track below.
+- [ ] **Add release CI secrets** — `DEVELOPER_ID_CERT_P12`/`_PW`, `NOTARY_KEY_P8`/`_ID`, `NOTARY_ISSUER_ID`, `SIGN_ID` (once the cert exists) so tag pushes auto-release; until then run `release.sh` locally.
+
 ## Daemon trust hardening (security)
 - [x] **Mutual authentication** — CLI + GUI verify the *daemon's* code signature on connect (`default_caller_verifier().verify(client.as_fd())`) before sending anything; refuse on mismatch. Defeats socket-squatting / `set`-exfiltration. Debug-only escape `SECRETS_INSECURE_SKIP_DAEMON_VERIFY` for tests (compiled-effective only in debug). Hardware-verified (impostor with wrong identifier refused).
 - [x] **Tightened code requirement** — `CodeSignVerifier::first_party()` now pins `OU=F6243N2BNU` **and** `identifier "in.zemse.secrets"`; install.sh signs with `-i in.zemse.secrets`. Verified: a same-team binary with a different identifier is rejected.

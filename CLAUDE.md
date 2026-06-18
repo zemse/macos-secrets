@@ -104,5 +104,7 @@ Names are percent-encoded (`db/url` → `db%2Furl`); encoded names never contain
 - **Ad-hoc signing won't satisfy** the requirement (`anchor apple generic` needs
   a real Apple-issued cert).
 - **Distribution** needs a **Developer ID Application** cert under team
-  `F6243N2BNU` + notarization (`packaging/macos/notarize.sh`) — the Apple
-  Development cert above is fine for local runtime verification only.
+  `F6243N2BNU` + notarization (`packaging/macos/release.sh`, full runbook in
+  `SHIPPING.md`) — the Apple Development cert above is fine for local runtime
+  verification only. The personal-team Developer ID cert (`Q85C5Q4JLB`) can't
+  ship either: it'd fail the OU-pinned caller requirement.

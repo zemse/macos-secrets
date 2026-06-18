@@ -1,0 +1,70 @@
+name: Release
+
+# Build, Developer-ID sign, notarize, and publish the macOS binaries on a tag.
+# Requires these repo secrets (Settings → Secrets and variables → Actions):
+#   DEVELOPER_ID_CERT_P12   base64 of a "Developer ID Application" .p12 (team F6243N2BNU)
+#   DEVELOPER_ID_CERT_PW    password for that .p12
+#   NOTARY_KEY_P8           base64 of the App Store Connect API key (.p8)
+#   NOTARY_KEY_ID           key id
+#   NOTARY_ISSUER_ID        issuer uuid
+#   SIGN_ID                 e.g. "Developer ID Application: PRIVACYTECH … (F6243N2BNU)"
+# Until those exist, run packaging/macos/release.sh locally (see SHIPPING.md).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # create the GitHub Release
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags for `git describe`
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Import Developer ID cert
+        env:
+          CERT_P12: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
+          CERT_PW: ${{ secrets.DEVELOPER_ID_CERT_PW }}
+        run: |
+          KEYCHAIN=build.keychain
+          KPW=$(uuidgen)
+          security create-keychain -p "$KPW" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KPW" "$KEYCHAIN"
+          echo "$CERT_P12" | base64 -d > cert.p12
+          security import cert.p12 -k "$KEYCHAIN" -P "$CERT_PW" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KPW" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain
+          rm -f cert.p12
+
+      - name: Store notarytool credentials
+        env:
+          KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          echo "$KEY_P8" | base64 -d > notary.p8
+          xcrun notarytool store-credentials secrets-notary \
+            --key notary.p8 --key-id "$KEY_ID" --issuer "$ISSUER"
+          rm -f notary.p8
+
+      - name: Build, sign, notarize, package
+        env:
+          VERSION: ${{ github.ref_name }}
+          SIGN_ID: ${{ secrets.SIGN_ID }}
+          KEYCHAIN_PROFILE: secrets-notary
+          UNIVERSAL: "1"
+        run: ./packaging/macos/release.sh
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/*.tar.gz dist/*.sha256 --generate-notes
