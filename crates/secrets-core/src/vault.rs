@@ -16,6 +16,7 @@
 
 use crate::{
     Error, Result,
+    backend::SecretBackend,
     crypto::{self, KEY_LEN},
     custodian::KeyCustodian,
     rng::{Rng, RngExt},
@@ -126,5 +127,24 @@ impl Vault {
 
     pub fn delete(&self, name: &str) -> Result<()> {
         self.store.delete(&Self::id_for(name))
+    }
+}
+
+/// The vault is the encrypting backend: bytes on disk are ciphertext.
+impl SecretBackend for Vault {
+    fn get(&self, name: &str) -> Result<Zeroizing<Vec<u8>>> {
+        Vault::get(self, name)
+    }
+    fn set(&self, name: &str, value: &[u8], approval_mode: ApprovalMode) -> Result<()> {
+        Vault::set(self, name, value, approval_mode)
+    }
+    fn approval_mode(&self, name: &str) -> Result<ApprovalMode> {
+        Vault::approval_mode(self, name)
+    }
+    fn list(&self) -> Result<Vec<SecretName>> {
+        Vault::list(self)
+    }
+    fn delete(&self, name: &str) -> Result<()> {
+        Vault::delete(self, name)
     }
 }

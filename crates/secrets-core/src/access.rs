@@ -13,10 +13,10 @@
 use crate::{
     Clock, Error, Result,
     approval::ApprovalProvider,
+    backend::SecretBackend,
     caller::CallerIdentity,
     policy::Policy,
     secret::{ApprovalMode, SecretName},
-    vault::Vault,
 };
 use std::{collections::HashMap, sync::Mutex};
 use zeroize::Zeroizing;
@@ -32,7 +32,7 @@ pub struct AuditEntry {
 }
 
 pub struct AccessEngine {
-    vault: Vault,
+    backend: Box<dyn SecretBackend>,
     approval: Box<dyn ApprovalProvider>,
     policy: Policy,
     clock: Box<dyn Clock>,
@@ -43,13 +43,13 @@ pub struct AccessEngine {
 
 impl AccessEngine {
     pub fn new(
-        vault: Vault,
+        backend: impl SecretBackend + 'static,
         approval: Box<dyn ApprovalProvider>,
         policy: Policy,
         clock: Box<dyn Clock>,
     ) -> Self {
         Self {
-            vault,
+            backend: Box::new(backend),
             approval,
             policy,
             clock,
@@ -74,14 +74,14 @@ impl AccessEngine {
 
         let mode = self
             .policy
-            .approval_mode_for(name, self.vault.approval_mode(name)?);
+            .approval_mode_for(name, self.backend.approval_mode(name)?);
 
         if let Err(e) = self.enforce_approval(name, caller, mode) {
             self.record("get", name, caller, false);
             return Err(e);
         }
 
-        let value = self.vault.get(name)?;
+        let value = self.backend.get(name)?;
         self.record("get", name, caller, true);
         Ok(value)
     }
@@ -95,7 +95,7 @@ impl AccessEngine {
         caller: &CallerIdentity,
     ) -> Result<()> {
         self.require_trusted(caller, "set", name)?;
-        self.vault.set(name, value, mode)?;
+        self.backend.set(name, value, mode)?;
         self.record("set", name, caller, true);
         Ok(())
     }
@@ -104,13 +104,13 @@ impl AccessEngine {
     pub fn list(&self, caller: &CallerIdentity) -> Result<Vec<SecretName>> {
         self.require_trusted(caller, "list", "*")?;
         self.record("list", "*", caller, true);
-        self.vault.list()
+        self.backend.list()
     }
 
     /// Delete a secret. Management op — requires a trusted caller.
     pub fn delete(&self, name: &str, caller: &CallerIdentity) -> Result<()> {
         self.require_trusted(caller, "delete", name)?;
-        self.vault.delete(name)?;
+        self.backend.delete(name)?;
         self.record("delete", name, caller, true);
         Ok(())
     }

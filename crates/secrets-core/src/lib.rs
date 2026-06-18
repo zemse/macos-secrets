@@ -16,6 +16,7 @@
 
 mod access;
 mod approval;
+mod backend;
 mod caller;
 pub mod clock;
 pub mod crypto;
@@ -34,6 +35,7 @@ mod vault;
 
 pub use access::{AccessEngine, AuditEntry};
 pub use approval::ApprovalProvider;
+pub use backend::SecretBackend;
 pub use caller::{CallerIdentity, CallerVerifier};
 pub use clock::{Clock, SystemClock};
 pub use custodian::{CustodianCapabilities, KeyCustodian};
