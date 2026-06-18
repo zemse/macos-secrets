@@ -1,0 +1,82 @@
+# CLAUDE.md — build & run notes
+
+See `README.md` for architecture, `RESEARCH.md` for the security model, `PLAN.md`
+for the phase plan, `TASKS.md` for the backlog.
+
+## Build / test gate
+
+```sh
+cargo build --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets   # must be -D warnings clean
+cargo test --workspace                    # 52 pass, 2 hardware #[ignore]
+cargo check --target x86_64-unknown-linux-gnu --workspace   # cross-check Linux cfg from macOS
+```
+
+Hardware tests (Secure Enclave / Touch ID / Keychain) are `#[ignore]`:
+`cargo test -- --ignored` — only meaningful on a real Mac with the entitlements.
+
+## Running it on macOS (signed)
+
+macOS caller verification pins callers to a code-signing requirement
+(`anchor apple generic and certificate leaf[subject.OU] = "F6243N2BNU"`, the
+**PrivacyTech** team — `TEAM_ID` in `crates/secrets-platform/src/macos.rs`).
+Unsigned `cargo build` binaries are rejected at the socket. Sign both with a
+cert whose OU is `F6243N2BNU`:
+
+```sh
+# find the identity (OU=F6243N2BNU, "PRIVACYTECH SOFTWARE (OPC) PRIVATE LIMITED")
+security find-identity -v -p codesigning
+ID="400F8033ABDC5B299EF7AA93479867784153333B"   # Apple Development: Soham Zemse (88UJ774YY4)
+
+for b in secretsd secrets; do
+  codesign --force --sign "$ID" --options runtime --timestamp ./target/debug/$b
+done
+codesign -dv --verbose=2 ./target/debug/secrets   # expect TeamIdentifier=F6243N2BNU
+```
+
+Then run the daemon + CLI:
+
+```sh
+export SECRETS_PASSPHRASE="…"                          # KEK for the software custodian
+export SECRETS_TRUST_CODE_ID="$PWD/target/debug/secrets"  # trust our signed CLI (code id = abs path)
+export SECRETS_DIR="$HOME/Library/Application Support/in.zemse.secrets"  # optional; this is the default
+./target/debug/secretsd &
+
+echo -n "postgres://…" | ./target/debug/secrets set db/url   # management op, no prompt
+./target/debug/secrets list
+./target/debug/secrets get db/url                            # ← Touch ID prompt, returns value
+./target/debug/secrets run -- ./app                         # inject secrets as env vars
+```
+
+## Config env vars (`secretsd`)
+
+| Var | Required | Meaning |
+|---|---|---|
+| `SECRETS_PASSPHRASE` | yes | KEK for the passphrase custodian / escrow. |
+| `SECRETS_TRUST_CODE_ID` | yes (for mgmt) | Comma-sep code ids treated as first-party. macOS: signed binary's abs path; Linux: `/proc/<pid>/exe`. Default-deny otherwise. |
+| `SECRETS_SOCK` | no | Unix socket path (default `$XDG_RUNTIME_DIR`/`$HOME` `/.secretsd.sock`, chmod 0600). |
+| `SECRETS_DIR` | no | Data dir override. Default: macOS `~/Library/Application Support/in.zemse.secrets`, Linux `~/.local/share/secrets` (or `$XDG_DATA_HOME/secrets`). |
+
+## Storage
+
+`<data dir>/store.json` — JSON, **no plaintext**. Each record: AES-256-GCM
+`ciphertext` (`nonce||ct||tag`) + the DEK wrapped once per custodian
+(`wrapped_deks`). The file is only as safe as its custodian (passphrase /
+Enclave / YubiKey).
+
+## Gotchas (learned the hard way)
+
+- **Default dir is NOT `~/.secrets`** — that generic name collides; a root-owned
+  `~/.secrets` from an unrelated tool silently breaks writes with `os error 13`.
+- **macOS code id is the binary's filesystem path** (via `CFURL::to_path`), not a
+  `file://` URL — must match `SECRETS_TRUST_CODE_ID` exactly.
+- **Entitlements plists can't contain XML comments** — AMFI's parser rejects them
+  (`AMFIUnserializeXML: syntax error`) and `codesign --entitlements` fails.
+- **Touch ID `localizedReason`** is shown after an OS "<app> is trying to "
+  prefix — keep `reason()` a verb phrase so the sentence reads correctly.
+- **Ad-hoc signing won't satisfy** the requirement (`anchor apple generic` needs
+  a real Apple-issued cert).
+- **Distribution** needs a **Developer ID Application** cert under team
+  `F6243N2BNU` + notarization (`packaging/macos/notarize.sh`) — the Apple
+  Development cert above is fine for local runtime verification only.
