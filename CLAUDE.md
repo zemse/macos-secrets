@@ -35,10 +35,9 @@ done
 codesign -dv --verbose=2 ./target/debug/secrets   # expect TeamIdentifier=F6243N2BNU
 ```
 
-Then run the daemon + CLI:
+Then run the daemon + CLI (macOS needs **no passphrase** — plaintext per-file store):
 
 ```sh
-export SECRETS_PASSPHRASE="…"                          # KEK for the software custodian
 export SECRETS_TRUST_CODE_ID="$PWD/target/debug/secrets"  # trust our signed CLI (code id = abs path)
 export SECRETS_DIR="$HOME/Library/Application Support/in.zemse.secrets"  # optional; this is the default
 ./target/debug/secretsd &
@@ -53,17 +52,25 @@ echo -n "postgres://…" | ./target/debug/secrets set db/url   # management op, 
 
 | Var | Required | Meaning |
 |---|---|---|
-| `SECRETS_PASSPHRASE` | yes | KEK for the passphrase custodian / escrow. |
+| `SECRETS_PASSPHRASE` | Linux only | KEK for the passphrase custodian. If unset on Linux and a TTY is present, `secretsd` prompts at startup. Ignored on macOS (plaintext store). |
 | `SECRETS_TRUST_CODE_ID` | yes (for mgmt) | Comma-sep code ids treated as first-party. macOS: signed binary's abs path; Linux: `/proc/<pid>/exe`. Default-deny otherwise. |
 | `SECRETS_SOCK` | no | Unix socket path (default `$XDG_RUNTIME_DIR`/`$HOME` `/.secretsd.sock`, chmod 0600). |
 | `SECRETS_DIR` | no | Data dir override. Default: macOS `~/Library/Application Support/in.zemse.secrets`, Linux `~/.local/share/secrets` (or `$XDG_DATA_HOME/secrets`). |
 
-## Storage
+## Storage (per-file, one file per secret)
 
-`<data dir>/store.json` — JSON, **no plaintext**. Each record: AES-256-GCM
-`ciphertext` (`nonce||ct||tag`) + the DEK wrapped once per custodian
-(`wrapped_deks`). The file is only as safe as its custodian (passphrase /
-Enclave / YubiKey).
+The store is the data dir itself — one file per secret, so `get` parses only the
+one it reads and `list` decodes filenames (cost doesn't grow with secret count).
+Names are percent-encoded (`db/url` → `db%2Furl`); encoded names never contain
+`.`, so `.meta`/`.tmp` extensions never collide.
+
+- **macOS** (`PlaintextStore`): `<dir>/<enc-name>` is the **raw value** (catable),
+  `<dir>/<enc-name>.meta` holds the approval mode. **No encryption** — dir `0700`,
+  files `0600`. Readable by same-user processes (gh/aws-cli model), *not* the
+  hardware threat model. Touch ID still gates daemon-mediated `get`.
+- **Linux** (`PerFileStore` + Vault): `<dir>/<enc-name>.json` is an encrypted
+  `SecretRecord` — AES-256-GCM `ciphertext` (`nonce||ct||tag`) + the DEK wrapped
+  by the passphrase custodian. Only as safe as the passphrase.
 
 ## Gotchas (learned the hard way)
 

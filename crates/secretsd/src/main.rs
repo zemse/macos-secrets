@@ -1,23 +1,28 @@
-//! `secretsd` entry point. Builds a real daemon — software (passphrase)
-//! custodian + the platform's caller verifier and approval provider — and serves
-//! it on the per-user socket.
+//! `secretsd` entry point. Builds a real daemon — the platform's at-rest backend
+//! + caller verifier + approval provider — and serves it on the per-user socket.
+//!
+//! At-rest model differs by platform (see [`build_engine`]):
+//! - **macOS**: plaintext per-file store, no passphrase. The Secure Enclave /
+//!   Touch ID approval gates the daemon-mediated path; confidentiality at rest
+//!   rests on the `0700` data dir.
+//! - **Linux**: encrypted per-file store; the passphrase custodian's KEK is taken
+//!   from `SECRETS_PASSPHRASE` if set, else prompted on the TTY at startup.
 //!
 //! Config via env:
-//! - `SECRETS_PASSPHRASE` (required): KEK for the software custodian / escrow.
-//! - `SECRETS_TRUST_CODE_ID` (optional, comma-separated): caller code ids treated
-//!   as first-party (default-deny otherwise). On macOS a code id is the signed
-//!   binary path; on Linux the `/proc/<pid>/exe` path.
-//! - `SECRETS_SOCK` (optional): socket path override.
-//! - `SECRETS_DIR` (optional): data-directory override. The default is a
-//!   bundle-namespaced, platform-conventional path (see [`data_dir`]) — never a
-//!   generic `~/.secrets`, which collides with unrelated tools.
+//! - `SECRETS_PASSPHRASE` (Linux): KEK for the passphrase custodian. If unset and
+//!   a TTY is present, the daemon prompts for it. Ignored on macOS.
+//! - `SECRETS_TRUST_CODE_ID` (comma-separated): caller code ids treated as
+//!   first-party (default-deny otherwise). macOS: the signed binary path; Linux:
+//!   the `/proc/<pid>/exe` path.
+//! - `SECRETS_SOCK`: socket path override.
+//! - `SECRETS_DIR`: data-directory override. The default is a bundle-namespaced,
+//!   platform-conventional path (see [`data_dir`]) — never a generic `~/.secrets`,
+//!   which collides with unrelated tools.
 
-use secrets_core::{
-    AccessEngine, FileStore, OsRng, PassphraseCustodian, Policy, SystemClock, Vault,
-};
+use secrets_core::{AccessEngine, Policy, SystemClock};
 use secrets_proto::default_socket_path;
 use secretsd::Daemon;
-use std::{error::Error, fs, os::unix::net::UnixListener, sync::Arc};
+use std::{error::Error, fs, os::unix::net::UnixListener, path::Path, sync::Arc};
 
 fn main() {
     if let Err(e) = run() {
@@ -56,41 +61,84 @@ fn data_dir() -> std::path::PathBuf {
     }
 }
 
-fn run() -> Result<(), Box<dyn Error>> {
-    let sock = default_socket_path();
-    let _ = fs::remove_file(&sock); // clear a stale socket
-
-    let dir = data_dir();
-    fs::create_dir_all(&dir)?;
-    let store_path = dir.join("store.json");
-
-    let passphrase = std::env::var("SECRETS_PASSPHRASE")
-        .map_err(|_| "set SECRETS_PASSPHRASE (KEK for the software custodian / escrow)")?;
-
-    let rng = Arc::new(OsRng);
-    let vault = Vault::new(
-        Box::new(FileStore::open(&store_path)?),
-        vec![Box::new(PassphraseCustodian::new(
-            passphrase.into_bytes(),
-            rng.clone(),
-        ))],
-        rng,
-    )?;
-
-    // Default-deny; operators mark first-party callers explicitly.
+/// Default-deny policy; operators mark first-party callers via `SECRETS_TRUST_CODE_ID`.
+fn build_policy() -> Policy {
     let mut policy = Policy::new();
     if let Ok(ids) = std::env::var("SECRETS_TRUST_CODE_ID") {
         for id in ids.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             policy.trust(id);
         }
     }
+    policy
+}
 
-    let engine = AccessEngine::new(
+/// macOS: plaintext per-file store, no passphrase.
+#[cfg(target_os = "macos")]
+fn build_engine(dir: &Path) -> Result<AccessEngine, Box<dyn Error>> {
+    use secrets_core::PlaintextStore;
+    let backend = PlaintextStore::open(dir)?;
+    Ok(AccessEngine::new(
+        backend,
+        secrets_platform::default_approval(),
+        build_policy(),
+        Box::new(SystemClock),
+    ))
+}
+
+/// Linux: encrypted per-file store under a passphrase-derived KEK.
+#[cfg(not(target_os = "macos"))]
+fn build_engine(dir: &Path) -> Result<AccessEngine, Box<dyn Error>> {
+    use secrets_core::{OsRng, PassphraseCustodian, PerFileStore, Vault};
+    let passphrase = read_passphrase()?;
+    let rng = Arc::new(OsRng);
+    let vault = Vault::new(
+        Box::new(PerFileStore::open(dir)?),
+        vec![Box::new(PassphraseCustodian::new(
+            passphrase.into_bytes(),
+            rng.clone(),
+        ))],
+        rng,
+    )?;
+    Ok(AccessEngine::new(
         vault,
         secrets_platform::default_approval(),
-        policy,
+        build_policy(),
         Box::new(SystemClock),
-    );
+    ))
+}
+
+/// Linux passphrase source: `SECRETS_PASSPHRASE` if set (for systemd
+/// `EnvironmentFile` use), otherwise an interactive TTY prompt at startup.
+///
+/// NOTE: the prompt currently echoes — switching to a no-echo read (rpassword /
+/// termios) is a tracked follow-up.
+#[cfg(not(target_os = "macos"))]
+fn read_passphrase() -> Result<String, Box<dyn Error>> {
+    use std::io::Write;
+    if let Ok(p) = std::env::var("SECRETS_PASSPHRASE") {
+        if !p.is_empty() {
+            return Ok(p);
+        }
+    }
+    eprint!("Enter secrets passphrase: ");
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    if std::io::stdin().read_line(&mut line)? == 0 {
+        return Err("no passphrase: set SECRETS_PASSPHRASE or run with a TTY".into());
+    }
+    let p = line.trim_end_matches(['\n', '\r']).to_string();
+    if p.is_empty() {
+        return Err("empty passphrase".into());
+    }
+    Ok(p)
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let sock = default_socket_path();
+    let _ = fs::remove_file(&sock); // clear a stale socket
+
+    let dir = data_dir();
+    let engine = build_engine(&dir)?;
     let verifier: Arc<dyn secrets_core::CallerVerifier> =
         Arc::from(secrets_platform::default_caller_verifier()?);
     let daemon = Daemon::new(engine, verifier);

@@ -2,6 +2,14 @@
 
 Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is checked off in PLAN.md; this file holds **deferred / later-scope** items so they aren't lost.
 
+## Storage v2 / boot model (in progress)
+- [x] Per-file storage (`PerFileStore` encrypted, `PlaintextStore` plaintext) replacing the single JSON blob — O(1) get, cheap list.
+- [x] Platform-split daemon boot: macOS plaintext store + no passphrase; Linux encrypted store + passphrase (env or TTY prompt).
+- [ ] **No-echo passphrase prompt** on Linux — `read_passphrase()` currently echoes; switch to rpassword/termios (needs a new dep — ask first).
+- [ ] **Secure Enclave as macOS primary custodian** — make at-rest encrypted on macOS too (DEK wrapped by SE, no passphrase), so plaintext-files is opt-in rather than the default. Supersedes the current plaintext default if the stronger model is wanted.
+- [ ] Migration from the legacy single `store.json` to per-file (one-time import on first boot).
+- [ ] Lock down the data dir on macOS beyond `0700` if a stronger guarantee is needed (the plaintext model is readable by same-user processes — RESEARCH §3 caveat).
+
 ## Deferred backends (later)
 v1 custodians: Secure Enclave (🍎), YubiKey (🌐), passphrase (🌐) — PLAN Phase 1. These are additional `KeyCustodian` / `SecretStore` impls to add once the abstraction is proven (RESEARCH §4.1, §4.2):
 - [ ] **AWS KMS custodian** (🌐) — remote `wrap`/`unwrap` (and sign) via KMS; IAM-gated; requires network. The designated cross-platform/cloud custodian (also fills out the Linux story).
