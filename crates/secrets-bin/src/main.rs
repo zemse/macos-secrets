@@ -3,7 +3,7 @@
 
 use clap::{Parser, Subcommand};
 use secrets_proto::{Client, Request, Response, default_socket_path, parse_allow};
-use std::io::{Read, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command as ProcCommand, Stdio};
@@ -21,7 +21,9 @@ enum Command {
     Status,
     /// Read a secret to stdout (may prompt for approval).
     Get { name: String },
-    /// Store a secret; the value is read from stdin.
+    /// Store a secret. With a piped stdin the value is read from it
+    /// (`secrets set db/url < file`); on an interactive terminal you are
+    /// prompted to type it twice with echo off (nothing hits shell history).
     Set {
         name: String,
         /// Allow setting: `ask` (prompt every time, default), `never` (always
@@ -108,10 +110,7 @@ fn main() {
         }
         Command::Set { name, allow } => {
             let approval = parse_allow(&allow).unwrap_or_else(|e| fail(&e));
-            let mut value = Vec::new();
-            std::io::stdin()
-                .read_to_end(&mut value)
-                .expect("read stdin");
+            let value = read_value(&name);
             let mut c = client();
             match req(
                 &mut c,
@@ -432,6 +431,33 @@ fn req(c: &mut Client, r: Request) -> Response {
 fn fail(msg: &str) -> ! {
     eprintln!("error: {msg}");
     std::process::exit(1);
+}
+
+/// Obtain the value to store for `name`. When stdin is piped (`echo … | secrets
+/// set …`, `secrets set … < file`) the raw bytes are read verbatim so binary
+/// values survive. When stdin is an interactive terminal, prompt for the value
+/// with echo off and ask for it twice — the input is invisible, so a typo would
+/// otherwise be stored silently.
+fn read_value(name: &str) -> Vec<u8> {
+    if !std::io::stdin().is_terminal() {
+        let mut value = Vec::new();
+        std::io::stdin()
+            .read_to_end(&mut value)
+            .expect("read stdin");
+        return value;
+    }
+
+    let value = secrets_platform::tty::read_hidden_line(&format!("Value for {name}: "))
+        .unwrap_or_else(|e| fail(&format!("could not read from terminal: {e}")));
+    let confirm = secrets_platform::tty::read_hidden_line("Confirm: ")
+        .unwrap_or_else(|e| fail(&format!("could not read from terminal: {e}")));
+    if value != confirm {
+        fail("values did not match; nothing was stored");
+    }
+    if value.is_empty() {
+        fail("empty value; nothing was stored");
+    }
+    value.into_bytes()
 }
 
 fn unexpected(r: Response) -> ! {

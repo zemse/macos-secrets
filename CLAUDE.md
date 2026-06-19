@@ -61,7 +61,8 @@ export SECRETS_TRUST_CODE_ID="$PWD/target/debug/secrets"  # trust our signed CLI
 export SECRETS_DIR="$HOME/Library/Application Support/in.zemse.secrets"  # optional; this is the default
 ./target/debug/secretsd &
 
-echo -n "postgres://…" | ./target/debug/secrets set db/url   # management op, no prompt
+./target/debug/secrets set db/url                            # prompts (hidden, twice) on a TTY
+echo -n "postgres://…" | ./target/debug/secrets set db/url   # or pipe / redirect a value in
 ./target/debug/secrets list
 ./target/debug/secrets get db/url                            # ← Touch ID prompt, returns value
 ./target/debug/secrets run -- ./app                         # inject secrets as env vars

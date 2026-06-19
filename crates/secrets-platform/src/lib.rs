@@ -18,6 +18,9 @@ pub mod macos;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
+#[cfg(unix)]
+pub mod tty;
+
 use secrets_core::{ApprovalProvider, CallerVerifier, Result};
 
 /// The platform's caller verifier: code-signing (macOS) / `SO_PEERCRED` (Linux).
