@@ -6,7 +6,7 @@ Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is check
 - [x] **Release pipeline** — `packaging/macos/release.sh` (build → Developer-ID sign → notarize → universal2 package → sha256), binary Homebrew formula (`packaging/homebrew/secrets.rb`, was build-from-source which would ship *unsigned* → rejected), tag-triggered `.github/workflows/release.yml`, `SHIPPING.md` runbook. Channels: GitHub Release (source of truth) + Homebrew tap.
 - [ ] **BLOCKER: PrivacyTech Developer ID cert** — only a *personal-team* (`Q85C5Q4JLB`) Developer ID and a *PrivacyTech Apple-Development* cert exist; neither can ship (the caller requirement pins `OU=F6243N2BNU`). Create a **Developer ID Application** cert under the PrivacyTech (`F6243N2BNU`) account — needs an **Organization** membership + Admin/Account-Holder. Then `xcrun notarytool store-credentials`. (SHIPPING.md §1–2.) If PrivacyTech is an Individual account, Developer ID is unavailable — decide: upgrade vs ship under personal team (re-pin `TEAM_ID`).
 - [ ] **Create the tap repo** — `zemse/homebrew-tap` with `Formula/secrets.rb`; first publish bumps version/url/sha256.
-- [ ] **GUI Secrets.app + DMG** — bundle `secrets-gui` (+ embedded `secretsd` LaunchAgent via SMAppService) as a notarized, *stapled* `.app` in a DMG (the CLI tarball can't be stapled; a .app can). Ties into the SE/iCloud provisioned-`.app` track below.
+- [x] **Secrets.app bundle (openable GUI)** — `packaging/macos/make-app.sh` assembles + signs `~/Applications/Secrets.app` (a bare `secrets-gui` isn't launchable from Finder/Launchpad/Spotlight); `install.sh` builds it by default (`NO_APP=1` to skip). Auto-spawn now also trusts the standard `Secrets.app` GUI path so reveals work when opened from Applications. Hardware-verified (bundle satisfies its Designated Requirement). **Remaining:** notarize + *staple* the `.app` and ship it in a DMG (the CLI tarball can't be stapled; a .app can) + embed the `secretsd` LaunchAgent via SMAppService. Ties into the SE/iCloud provisioned-`.app` track below.
 - [ ] **Add release CI secrets** — `DEVELOPER_ID_CERT_P12`/`_PW`, `NOTARY_KEY_P8`/`_ID`, `NOTARY_ISSUER_ID`, `SIGN_ID` (once the cert exists) so tag pushes auto-release; until then run `release.sh` locally.
 
 ## Daemon trust hardening (security)
@@ -30,6 +30,12 @@ Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is check
 - [x] **Explicit `run` selection** — `secrets run -s <name> -p <profile> -- cmd`; no selection injects nothing.
 - [x] **Profiles** — daemon-side `profiles.json`; `secrets profile list|show|set|add|rm|delete`; `run -p` expands them.
 - [ ] **GUI profile management** — the GUI has the allow dropdown but not full profile create/edit UI (CLI covers it). Add a profile panel if wanted.
+
+## TUI (full-featured) — done
+- [x] **TUI revamp** — replaced the two-box reader with a full manager: Secrets + Profiles screens (Tab), add (`a` name→value→allow), edit value (`e`), delete-with-confirm (`d`), set allow mode (`m`, ask/never/duration/custom), reveal (`r`, Touch ID), clipboard copy (`y`, OSC 52, no dep), live filter (`/`), help overlay (`?`), allow-mode badge per secret (via new `ApprovalOf` request). Pure `state`/`view` (74 tests incl. 13 new key-driven flow tests); IO isolated in an `Action` queue in `run`. Mutual-auth verifies the daemon on connect. **Hardware-verified** end-to-end via a pty (renders list, badge `allow: 5m`, profiles, help; quits clean).
+- [x] **proto: `ApprovalOf`/`Approval`/`allow_label`** — read a secret's current allow setting for display (engine `approval_mode_of`, trusted-only; daemon dispatch arm; socket test).
+- [x] **Bug fix: `profiles.json` leaked into the secret list** — daemon aux state moved to `<dir>/.state/`; stores skip dotted names + non-files. Also removes the collision between the profiles config and a real secret named `profiles`. Hardware-verified.
+- [ ] **TUI profile member add** — currently `a` on Profiles takes a typed secret name; could offer a picker from existing secrets.
 
 ## Deferred backends (later)
 v1 custodians: Secure Enclave (🍎), YubiKey (🌐), passphrase (🌐) — PLAN Phase 1. These are additional `KeyCustodian` / `SecretStore` impls to add once the abstraction is proven (RESEARCH §4.1, §4.2):

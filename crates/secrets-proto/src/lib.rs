@@ -39,6 +39,26 @@ pub fn parse_allow(spec: &str) -> Result<ApprovalMode, String> {
     }
 }
 
+/// Render an [`ApprovalMode`] back into a compact allow spec for display —
+/// the inverse of [`parse_allow`]. Shared by the CLI / TUI / GUI.
+pub fn allow_label(mode: &ApprovalMode) -> String {
+    match mode {
+        ApprovalMode::Always => "ask".into(),
+        ApprovalMode::Never => "never".into(),
+        ApprovalMode::Cached { seconds } => fmt_duration(*seconds),
+    }
+}
+
+/// Format a second count as the largest whole unit (`3600` → `1h`, `90` → `90s`).
+fn fmt_duration(secs: u64) -> String {
+    for (unit, sfx) in [(86400, 'd'), (3600, 'h'), (60, 'm')] {
+        if secs % unit == 0 && secs >= unit {
+            return format!("{}{sfx}", secs / unit);
+        }
+    }
+    format!("{secs}s")
+}
+
 /// Parse `30s` / `5m` / `1h` / `4h` / `2d` (bare number = seconds) into seconds.
 pub fn parse_duration_secs(s: &str) -> Result<u64, String> {
     let s = s.trim();
@@ -77,6 +97,10 @@ pub enum Request {
         name: String,
         approval: ApprovalMode,
     },
+    /// Read a secret's current allow setting (no value, no presence prompt).
+    ApprovalOf {
+        name: String,
+    },
     Delete {
         name: String,
     },
@@ -100,9 +124,14 @@ pub enum Request {
 /// The daemon's reply.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Response {
-    Status { protocol_version: u32, ok: bool },
+    Status {
+        protocol_version: u32,
+        ok: bool,
+    },
     Names(Vec<String>),
     Value(Vec<u8>),
+    /// A secret's current allow setting (reply to [`Request::ApprovalOf`]).
+    Approval(ApprovalMode),
     Ok,
     Error(String),
 }

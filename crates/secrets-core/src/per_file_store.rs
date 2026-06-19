@@ -68,6 +68,10 @@ impl SecretStore for PerFileStore {
         let mut names = Vec::new();
         for entry in std::fs::read_dir(&self.dir).map_err(|e| Error::Backend(e.to_string()))? {
             let entry = entry.map_err(|e| Error::Backend(e.to_string()))?;
+            // Only regular files are secret records — never a subdir (e.g. `.state`).
+            if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                continue;
+            }
             let file = entry.file_name();
             let Some(file) = file.to_str() else { continue };
             let Some(stem) = file.strip_suffix(&format!(".{RECORD_EXT}")) else {

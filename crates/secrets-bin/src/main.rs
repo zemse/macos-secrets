@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use secrets_proto::{Client, Request, Response, default_socket_path, parse_allow};
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command as ProcCommand, Stdio};
 
 #[derive(Parser)]
@@ -410,14 +410,25 @@ fn spawn_daemon(sock: &Path) {
     }
 }
 
-/// Comma-separated trusted code ids for a daemon we spawn: this binary plus the
-/// co-located GUI, if present.
+/// Comma-separated trusted code ids for a daemon we spawn: this binary, the
+/// co-located `secrets-gui`, and the GUI inside an installed `Secrets.app` (so a
+/// GUI opened from Finder/Launchpad — a different on-disk path than the CLI
+/// sibling — is authorized too). Only paths that exist are included.
 fn trusted_paths(dir: &Path, exe: &Path) -> String {
     let mut paths = vec![exe.to_string_lossy().into_owned()];
-    let gui = dir.join("secrets-gui");
-    if gui.exists() {
-        paths.push(gui.to_string_lossy().into_owned());
+    let mut add = |p: PathBuf| {
+        if p.exists() {
+            paths.push(p.to_string_lossy().into_owned());
+        }
+    };
+    add(dir.join("secrets-gui"));
+    // Standard app-bundle locations (see packaging/macos/make-app.sh).
+    if let Some(home) = std::env::var_os("HOME") {
+        add(Path::new(&home).join("Applications/Secrets.app/Contents/MacOS/secrets-gui"));
     }
+    add(PathBuf::from(
+        "/Applications/Secrets.app/Contents/MacOS/secrets-gui",
+    ));
     paths.join(",")
 }
 

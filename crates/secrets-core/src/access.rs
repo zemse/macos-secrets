@@ -114,6 +114,13 @@ impl AccessEngine {
         Ok(())
     }
 
+    /// Read a secret's current allow setting. Management op — requires a trusted
+    /// caller. Does not decrypt the value or trigger a presence prompt.
+    pub fn approval_mode_of(&self, name: &str, caller: &CallerIdentity) -> Result<ApprovalMode> {
+        self.require_trusted(caller, "approval-of", name)?;
+        self.backend.approval_mode(name)
+    }
+
     /// List secret names. Management op — requires a trusted caller.
     pub fn list(&self, caller: &CallerIdentity) -> Result<Vec<SecretName>> {
         self.require_trusted(caller, "list", "*")?;

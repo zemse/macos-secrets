@@ -38,6 +38,13 @@ for b in "${BINS[@]}"; do
 	echo "    $PREFIX/$b  (TeamIdentifier=${team:-none})"
 done
 
+# Also assemble the openable Secrets.app (unless NO_APP=1). A bare secrets-gui
+# isn't launchable from Finder/Launchpad — the .app bundle is.
+if [ "${NO_APP:-0}" != "1" ]; then
+	echo "==> building Secrets.app"
+	GUI_BIN="$PREFIX/secrets-gui" SIGN_ID="$SIGN_ID" ./packaging/macos/make-app.sh
+fi
+
 cat <<EOF
 
 Installed: ${BINS[*]}
@@ -49,4 +56,5 @@ path). Start secretsd with the installed client paths trusted:
   secretsd &
 
 Then: secrets set db/url --allow 5m < value ; secrets get db/url
+The GUI is now in ~/Applications — open it with: open -a Secrets
 EOF

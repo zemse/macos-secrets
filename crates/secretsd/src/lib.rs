@@ -101,6 +101,10 @@ impl Daemon {
                     Err(e) => Response::Error(e.to_string()),
                 }
             }
+            Request::ApprovalOf { name } => match self.engine.approval_mode_of(&name, caller) {
+                Ok(mode) => Response::Approval(mode),
+                Err(e) => Response::Error(e.to_string()),
+            },
             Request::Delete { name } => match self.engine.delete(&name, caller) {
                 Ok(()) => Response::Ok,
                 Err(e) => Response::Error(e.to_string()),

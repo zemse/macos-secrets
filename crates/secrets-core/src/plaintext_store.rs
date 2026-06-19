@@ -103,6 +103,10 @@ impl SecretBackend for PlaintextStore {
         let mut names = Vec::new();
         for entry in std::fs::read_dir(&self.dir).map_err(|e| Error::Backend(e.to_string()))? {
             let entry = entry.map_err(|e| Error::Backend(e.to_string()))?;
+            // Only regular files are value files — never a subdir (e.g. `.state`).
+            if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                continue;
+            }
             let file = entry.file_name();
             let Some(file) = file.to_str() else { continue };
             // Value files have no extension; skip `.meta`/`.tmp` and anything else.

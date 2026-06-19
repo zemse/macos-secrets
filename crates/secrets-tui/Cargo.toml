@@ -12,5 +12,6 @@ publish = false
 [dependencies]
 secrets-core.workspace = true
 secrets-proto.workspace = true
+secrets-platform.workspace = true
 ratatui.workspace = true
 crossterm.workspace = true

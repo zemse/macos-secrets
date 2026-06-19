@@ -175,8 +175,13 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let dir = data_dir();
     let engine = build_engine(&dir)?;
-    fs::create_dir_all(&dir)?; // ensure the dir exists for profiles.json
-    let profiles = secrets_core::Profiles::open(dir.join("profiles.json"))?;
+    // Daemon aux state lives in a dotted subdir, NOT beside the per-secret files —
+    // otherwise `profiles.json` would surface as a phantom secret named `profiles`
+    // (and a real secret named `profiles` would collide with it). The stores skip
+    // dotted names and non-files, so `.state/` is never enumerated.
+    let state_dir = dir.join(".state");
+    fs::create_dir_all(&state_dir)?;
+    let profiles = secrets_core::Profiles::open(state_dir.join("profiles.json"))?;
     let verifier: Arc<dyn secrets_core::CallerVerifier> =
         Arc::from(secrets_platform::default_caller_verifier()?);
     let daemon = Daemon::new(engine, verifier, profiles);

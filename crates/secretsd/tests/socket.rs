@@ -93,6 +93,35 @@ fn full_crud_over_socket() {
         other => panic!("unexpected: {other:?}"),
     }
 
+    // ApprovalOf reflects the stored mode; SetApproval changes it.
+    match client
+        .request(&Request::ApprovalOf {
+            name: "db/url".into(),
+        })
+        .unwrap()
+    {
+        Response::Approval(m) => assert_eq!(m, secrets_proto::ApprovalMode::Always),
+        other => panic!("unexpected: {other:?}"),
+    }
+    assert!(matches!(
+        client
+            .request(&Request::SetApproval {
+                name: "db/url".into(),
+                approval: secrets_proto::ApprovalMode::Never,
+            })
+            .unwrap(),
+        Response::Ok
+    ));
+    match client
+        .request(&Request::ApprovalOf {
+            name: "db/url".into(),
+        })
+        .unwrap()
+    {
+        Response::Approval(m) => assert_eq!(m, secrets_proto::ApprovalMode::Never),
+        other => panic!("unexpected: {other:?}"),
+    }
+
     // Delete then Get → error
     assert!(matches!(
         client

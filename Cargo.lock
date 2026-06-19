@@ -1190,6 +1190,7 @@ dependencies = [
  "crossterm",
  "ratatui",
  "secrets-core",
+ "secrets-platform",
  "secrets-proto",
 ]
 

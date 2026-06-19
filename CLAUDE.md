@@ -94,6 +94,9 @@ Names are percent-encoded (`db/url` → `db%2Furl`); encoded names never contain
 
 ## Gotchas (learned the hard way)
 
+- **Daemon aux state lives in `<dir>/.state/`** (e.g. `profiles.json`), never beside
+  the per-secret files — otherwise it surfaces as a phantom secret (`profiles`) and
+  collides with a real secret of that name. Stores skip dotted names + non-files.
 - **Default dir is NOT `~/.secrets`** — that generic name collides; a root-owned
   `~/.secrets` from an unrelated tool silently breaks writes with `os error 13`.
 - **macOS code id is the binary's filesystem path** (via `CFURL::to_path`), not a
