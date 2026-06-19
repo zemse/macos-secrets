@@ -62,11 +62,11 @@ else
   for b in "${BINS[@]}"; do cp "target/${ARCH}-apple-darwin/release/$b" "$STAGE/$b"; done
 fi
 
-echo "==> codesign (Hardened Runtime, identifier in.zemse.secrets)"
+echo "==> codesign (Hardened Runtime, identifier in.privacytech.secrets)"
 for b in "${BINS[@]}"; do
   # No --entitlements: the default keychain-KEK custodian uses legacy
   # generic-password APIs (no entitlement needed). SE/iCloud modes need a .app.
-  codesign --force --identifier in.zemse.secrets --options runtime \
+  codesign --force --identifier in.privacytech.secrets --options runtime \
     --timestamp --sign "$SIGN_ID" "$STAGE/$b"
   codesign --verify --strict --verbose=2 "$STAGE/$b"
 done

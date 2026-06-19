@@ -39,9 +39,9 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 echo "==> signing the bundle"
 # Sign the nested executable first, then the bundle, with the designated
 # identifier the daemon's caller requirement pins.
-codesign --force --identifier in.zemse.secrets --options runtime --timestamp \
+codesign --force --identifier in.privacytech.secrets --options runtime --timestamp \
   --sign "$SIGN_ID" "$APP/Contents/MacOS/secrets-gui"
-codesign --force --identifier in.zemse.secrets --options runtime --timestamp \
+codesign --force --identifier in.privacytech.secrets --options runtime --timestamp \
   --sign "$SIGN_ID" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 

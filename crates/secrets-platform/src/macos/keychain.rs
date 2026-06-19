@@ -30,7 +30,7 @@ use std::sync::Arc;
 use zeroize::Zeroizing;
 
 pub const STORE_ID: &str = "keychain";
-const SERVICE: &str = "in.zemse.secrets";
+const SERVICE: &str = "in.privacytech.secrets";
 /// Conservative KB-scale cap; the keychain is not meant for large blobs.
 const MAX_VALUE_BYTES: u64 = 16 * 1024;
 
@@ -141,7 +141,7 @@ impl SecretStore for KeychainStore {
 
 pub const KEK_CUSTODIAN_ID: &str = "keychain-kek";
 /// Separate service so the KEK item never shows up in `KeychainStore::list`.
-const KEK_SERVICE: &str = "in.zemse.secrets.kek";
+const KEK_SERVICE: &str = "in.privacytech.secrets.kek";
 const KEK_ACCOUNT: &str = "wrapping-kek";
 
 /// A [`KeyCustodian`] whose KEK is a random key kept as a keychain generic

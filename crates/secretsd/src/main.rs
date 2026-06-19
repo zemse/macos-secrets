@@ -32,7 +32,7 @@ fn main() {
 }
 
 /// Bundle id used to namespace on-disk state (matches the launchd label / GUI).
-const BUNDLE_ID: &str = "in.zemse.secrets";
+const BUNDLE_ID: &str = "in.privacytech.secrets";
 
 /// Where the encrypted store lives. Resolution order:
 /// 1. `SECRETS_DIR` — explicit override.
@@ -112,7 +112,7 @@ fn build_engine(dir: &Path) -> Result<AccessEngine, Box<dyn Error>> {
     }
     let custodian: Box<dyn KeyCustodian> = if std::env::var_os("SECRETS_SE").is_some() {
         Box::new(SecureEnclaveCustodian::without_presence_gate(
-            "in.zemse.secrets.dek",
+            "in.privacytech.secrets.dek",
         ))
     } else {
         Box::new(KeychainKekCustodian::new(rng.clone()))

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>in.zemse.secrets</string>
+    <string>in.privacytech.secrets</string>
     <key>CFBundleName</key>
     <string>Secrets</string>
     <key>CFBundleExecutable</key>

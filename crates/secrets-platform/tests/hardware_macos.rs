@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[test]
 #[ignore = "requires Secure Enclave hardware + user presence"]
 fn se_wrap_unwrap_roundtrip() {
-    let custodian = SecureEnclaveCustodian::new("in.zemse.secrets.hwtest");
+    let custodian = SecureEnclaveCustodian::new("in.privacytech.secrets.hwtest");
     let dek = [42u8; 32];
     let wrapped = custodian.wrap(&dek).expect("wrap to SE public key");
     let unwrapped = custodian

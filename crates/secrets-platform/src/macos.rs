@@ -25,4 +25,4 @@ pub const TEAM_ID: &str = "F6243N2BNU";
 /// Code-signing identifier all first-party binaries are signed with
 /// (`codesign -i`). Pinned in the caller requirement so that *only* the genuine
 /// secrets binaries authenticate — not just anything signed by the team.
-pub const BUNDLE_ID: &str = "in.zemse.secrets";
+pub const BUNDLE_ID: &str = "in.privacytech.secrets";

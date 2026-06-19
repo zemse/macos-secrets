@@ -58,7 +58,7 @@ Then run the daemon + CLI (macOS needs **no passphrase** — plaintext per-file 
 
 ```sh
 export SECRETS_TRUST_CODE_ID="$PWD/target/debug/secrets"  # trust our signed CLI (code id = abs path)
-export SECRETS_DIR="$HOME/Library/Application Support/in.zemse.secrets"  # optional; this is the default
+export SECRETS_DIR="$HOME/Library/Application Support/in.privacytech.secrets"  # optional; this is the default
 ./target/debug/secretsd &
 
 ./target/debug/secrets set db/url                            # prompts (hidden, twice) on a TTY
@@ -75,7 +75,7 @@ echo -n "postgres://…" | ./target/debug/secrets set db/url   # or pipe / redir
 | `SECRETS_PASSPHRASE` | Linux only | KEK for the passphrase custodian. If unset on Linux and a TTY is present, `secretsd` prompts at startup. Ignored on macOS (plaintext store). |
 | `SECRETS_TRUST_CODE_ID` | yes (for mgmt) | Comma-sep code ids treated as first-party. macOS: signed binary's abs path; Linux: `/proc/<pid>/exe`. Default-deny otherwise. |
 | `SECRETS_SOCK` | no | Unix socket path (default `$XDG_RUNTIME_DIR`/`$HOME` `/.secretsd.sock`, chmod 0600). |
-| `SECRETS_DIR` | no | Data dir override. Default: macOS `~/Library/Application Support/in.zemse.secrets`, Linux `~/.local/share/secrets` (or `$XDG_DATA_HOME/secrets`). |
+| `SECRETS_DIR` | no | Data dir override. Default: macOS `~/Library/Application Support/in.privacytech.secrets`, Linux `~/.local/share/secrets` (or `$XDG_DATA_HOME/secrets`). |
 
 ## Storage (per-file, one file per secret)
 

@@ -6,10 +6,10 @@ can't live on MAS).
 
 ## macOS
 
-- `macos/Info.plist` — `Secrets.app` bundle metadata (`in.zemse.secrets`, min OS 26).
+- `macos/Info.plist` — `Secrets.app` bundle metadata (`in.privacytech.secrets`, min OS 26).
 - `macos/secrets.entitlements` — shared `keychain-access-groups`; **not** sandboxed
   (Developer-ID). Hardened Runtime via `codesign --options runtime`.
-- `macos/in.zemse.secrets.daemon.plist` — the agent launchd plist, bundled at
+- `macos/in.privacytech.secrets.daemon.plist` — the agent launchd plist, bundled at
   `Secrets.app/Contents/Library/LaunchAgents/` and registered via `SMAppService`.
 - `macos/notarize.sh` — release sign → notarize → staple. **Needs the paid Apple
   account (Team `F6243N2BNU`)** — the one step CI can't run.
@@ -20,7 +20,7 @@ Bundle layout:
 Secrets.app/Contents/
   MacOS/secrets-gui            # GUI host
   MacOS/secretsd               # embedded agent
-  Library/LaunchAgents/in.zemse.secrets.daemon.plist
+  Library/LaunchAgents/in.privacytech.secrets.daemon.plist
   Info.plist
 ```
 

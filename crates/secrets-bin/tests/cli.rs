@@ -15,7 +15,7 @@ use std::{
     thread,
 };
 
-const CODE: &str = "code:in.zemse.secrets.cli";
+const CODE: &str = "code:in.privacytech.secrets.cli";
 
 fn spawn_daemon() -> PathBuf {
     let dir = tempfile::tempdir().unwrap();

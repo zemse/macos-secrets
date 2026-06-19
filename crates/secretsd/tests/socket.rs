@@ -9,7 +9,7 @@ use secrets_testkit::{
 use secretsd::Daemon;
 use std::{os::unix::net::UnixListener, sync::Arc, thread};
 
-const CLI: &str = "code:in.zemse.secrets.cli";
+const CLI: &str = "code:in.privacytech.secrets.cli";
 
 fn spawn_daemon() -> std::path::PathBuf {
     let dir = tempfile::tempdir().unwrap();

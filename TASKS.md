@@ -11,7 +11,7 @@ Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is check
 
 ## Daemon trust hardening (security)
 - [x] **Mutual authentication** — CLI + GUI verify the *daemon's* code signature on connect (`default_caller_verifier().verify(client.as_fd())`) before sending anything; refuse on mismatch. Defeats socket-squatting / `set`-exfiltration. Debug-only escape `SECRETS_INSECURE_SKIP_DAEMON_VERIFY` for tests (compiled-effective only in debug). Hardware-verified (impostor with wrong identifier refused).
-- [x] **Tightened code requirement** — `CodeSignVerifier::first_party()` now pins `OU=F6243N2BNU` **and** `identifier "in.zemse.secrets"`; install.sh signs with `-i in.zemse.secrets`. Verified: a same-team binary with a different identifier is rejected.
+- [x] **Tightened code requirement** — `CodeSignVerifier::first_party()` now pins `OU=F6243N2BNU` **and** `identifier "in.privacytech.secrets"`; install.sh signs with `-i in.privacytech.secrets`. Verified: a same-team binary with a different identifier is rejected.
 - [x] **Auto-spawn** — CLI lazily starts the sibling `secretsd` (co-located, never `$PATH`) on connection failure, detached, trusting its own path + the gui sibling; polls for the socket. macOS works passphrase-free; Linux needs `SECRETS_PASSPHRASE` (detached daemon can't prompt).
 - [ ] **Auto-spawn in the GUI** — GUI verifies the daemon but doesn't auto-spawn yet (CLI does); add for first-launch UX.
 - [ ] **Auto-start LaunchAgent** — `install.sh --install-agent` for a login-time supervised daemon (alternative to lazy auto-spawn).
@@ -21,7 +21,7 @@ Backlog beyond [PLAN.md](./PLAN.md). Work that is in the build sequence is check
 - [x] Platform-split daemon boot: macOS plaintext store + no passphrase; Linux encrypted store + passphrase (env or TTY prompt).
 - [x] **Encryption at rest on macOS** via `KeychainKekCustodian` (DEK wrapped under a login-keychain KEK; no provisioning profile needed). Now the macOS default; `SECRETS_PLAINTEXT=1` opts out, `SECRETS_SE=1` selects the SE custodian. Hardware-verified (set/get + Touch ID).
 - [ ] **No-echo passphrase prompt** on Linux — `read_passphrase()` currently echoes; switch to rpassword/termios (needs a new dep — ask first).
-- [ ] **Secure Enclave as macOS primary (hardware-bound)** — code is ready (`SECRETS_SE=1`) but SE key *persistence* needs `keychain-access-groups` + a provisioning profile (bare CLI → errSecMissingEntitlement/-34018/SIGKILL). Requires shipping `secretsd` as a provisioned `.app`: create App ID `in.zemse.secrets` + Keychain Sharing + profile on the PrivacyTech portal, embed `embedded.provisionprofile`, sign with the entitlement. Upgrade over the KEK custodian (non-exportable keys).
+- [ ] **Secure Enclave as macOS primary (hardware-bound)** — code is ready (`SECRETS_SE=1`) but SE key *persistence* needs `keychain-access-groups` + a provisioning profile (bare CLI → errSecMissingEntitlement/-34018/SIGKILL). Requires shipping `secretsd` as a provisioned `.app`: create App ID `in.privacytech.secrets` + Keychain Sharing + profile on the PrivacyTech portal, embed `embedded.provisionprofile`, sign with the entitlement. Upgrade over the KEK custodian (non-exportable keys).
 - [ ] Migration from the legacy single `store.json` to per-file (one-time import on first boot).
 - [ ] Lock down the data dir on macOS beyond `0700` if a stronger guarantee is needed (the plaintext model is readable by same-user processes — RESEARCH §3 caveat).
 
