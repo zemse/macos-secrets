@@ -18,9 +18,19 @@ Hardware tests (Secure Enclave / Touch ID / Keychain) are `#[ignore]`:
 
 ## Installing into PATH (signed)
 
+> **Policy: always update the installed binary after important changes.** Whenever
+> you change `secrets` / `secretsd` / `secrets-gui` behaviour (not docs/tests-only),
+> run `./packaging/macos/install.sh` so `~/.local/bin` + `~/Applications/Secrets.app`
+> reflect the new code, then **retire the running daemon** so the new one is used:
+> `pkill -f '\.local/bin/secretsd'; rm -f ~/.secretsd.sock` (it auto-spawns on the
+> next CLI call). The CLI verifies the daemon's signature, so a stale daemon from a
+> previous build/identifier is rejected until restarted. Don't report a change as
+> "done/usable" until the installed binary carries it.
+
 ```sh
-./packaging/macos/install.sh          # builds release, installs to ~/.local/bin, signs in place
+./packaging/macos/install.sh          # builds release, installs to ~/.local/bin, signs in place, builds Secrets.app
 # PREFIX=/usr/local/bin SIGN_ID="Developer ID Application: …" ./packaging/macos/install.sh
+# NO_APP=1 ./packaging/macos/install.sh   # skip the Secrets.app bundle
 ```
 
 Signs **after** copying (signature is path-independent but must not be modified
