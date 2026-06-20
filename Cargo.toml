@@ -17,7 +17,7 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 authors = ["Soham Zemse <soham@zemse.in>"]
-repository = "https://github.com/zemse/secrets"
+repository = "https://github.com/zemse/macos-secrets"
 
 [workspace.dependencies]
 # Internal crates (version kept for when publishing is enabled — see TASKS.md).
