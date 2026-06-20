@@ -21,11 +21,16 @@ enum Command {
     Status,
     /// Read a secret to stdout (may prompt for approval).
     Get { name: String },
-    /// Store a secret. With a piped stdin the value is read from it
-    /// (`secrets set db/url < file`); on an interactive terminal you are
-    /// prompted to type it twice with echo off (nothing hits shell history).
+    /// Store a secret. Provide the value inline (`secrets set db/url <value>` —
+    /// note this lands in shell history and `ps`, so prefer the other forms);
+    /// pipe it on stdin (`secrets set db/url < file`); or on an interactive
+    /// terminal omit it to be prompted twice with echo off (nothing hits
+    /// shell history).
     Set {
         name: String,
+        /// The secret value. If omitted, it is read from a piped stdin, or
+        /// prompted for (twice, echo off) on an interactive terminal.
+        value: Option<String>,
         /// Allow setting: `ask` (prompt every time, default), `never` (always
         /// allow — insecure), or a duration `30s`/`5m`/`1h` (prompt once, reuse
         /// for that long).
@@ -108,9 +113,9 @@ fn main() {
                 other => unexpected(other),
             }
         }
-        Command::Set { name, allow } => {
+        Command::Set { name, value, allow } => {
             let approval = parse_allow(&allow).unwrap_or_else(|e| fail(&e));
-            let value = read_value(&name);
+            let value = read_value(&name, value);
             let mut c = client();
             match req(
                 &mut c,
@@ -444,12 +449,20 @@ fn fail(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-/// Obtain the value to store for `name`. When stdin is piped (`echo … | secrets
-/// set …`, `secrets set … < file`) the raw bytes are read verbatim so binary
-/// values survive. When stdin is an interactive terminal, prompt for the value
-/// with echo off and ask for it twice — the input is invisible, so a typo would
-/// otherwise be stored silently.
-fn read_value(name: &str) -> Vec<u8> {
+/// Obtain the value to store for `name`. When passed inline (`secrets set NAME
+/// VALUE`) that value is used verbatim — convenient, but it lands in shell
+/// history and `ps`, so the other forms are preferred. When stdin is piped
+/// (`echo … | secrets set …`, `secrets set … < file`) the raw bytes are read
+/// verbatim so binary values survive. Otherwise, on an interactive terminal,
+/// prompt for the value with echo off and ask for it twice — the input is
+/// invisible, so a typo would otherwise be stored silently.
+fn read_value(name: &str, inline: Option<String>) -> Vec<u8> {
+    if let Some(value) = inline {
+        if value.is_empty() {
+            fail("empty value; nothing was stored");
+        }
+        return value.into_bytes();
+    }
     if !std::io::stdin().is_terminal() {
         let mut value = Vec::new();
         std::io::stdin()
